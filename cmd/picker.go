@@ -33,19 +33,44 @@ func (o *options) pickerOptions() []string {
 	return []string{"--query " + shellescape.Quote(o.flags.query)}
 }
 
+// formHints label the two ways out of the parameter form.
+type formHints struct {
+	enter  string
+	insert string
+}
+
+var (
+	// runHints are for search and exec, which run the command by default.
+	runHints = formHints{enter: "run", insert: "insert"}
+	// copyHints are for clip, where enter copies instead of running.
+	copyHints = formHints{enter: "copy", insert: "insert"}
+)
+
+// selection is the outcome of the picker: the commands to act on, and whether
+// the user asked for them as text rather than for them to be run.
+type selection struct {
+	commands []string
+	insert   bool
+}
+
 // commands returns the picked commands. When a single snippet was picked and
 // raw is false, the parameter form is shown first.
-func (p picker) commands(args []string, raw bool) ([]string, error) {
+//
+// raw skips the form, so there has been no key to choose between running and
+// inserting: the caller gets the command text as it always did.
+func (p picker) commands(args []string, raw bool, hints formHints) (selection, error) {
 	picked, err := p.selected(true, args)
 	if err != nil {
-		return nil, err
+		return selection{}, err
 	}
 
 	if len(picked) == 1 && !raw {
-		if filled, ok, err := fillParams(picked[0]); err != nil {
-			return nil, err
-		} else if ok {
-			return []string{filled}, nil
+		result, ok, err := p.options.fillParams(picked[0], hints)
+		if err != nil {
+			return selection{}, err
+		}
+		if ok {
+			return selection{commands: []string{result.Command}, insert: result.Insert}, nil
 		}
 	}
 
@@ -53,7 +78,10 @@ func (p picker) commands(args []string, raw bool) ([]string, error) {
 	for _, s := range picked {
 		commands = append(commands, s.Command)
 	}
-	return commands, nil
+	if raw {
+		return selection{commands: commands, insert: true}, nil
+	}
+	return selection{commands: commands}, nil
 }
 
 // file returns the snippet file of the picked snippet. Snippets from snippet
@@ -131,21 +159,26 @@ func renderLine(s snippet.SnippetInfo, format string, colour bool) string {
 
 // fillParams opens the parameter form. It reports false when the command has
 // no placeholders or when the user cancels.
-func fillParams(s snippet.SnippetInfo) (filled string, ok bool, err error) {
+func (o *options) fillParams(s snippet.SnippetInfo, hints formHints) (dialog.Result, bool, error) {
 	params := dialog.ParseParams(s.Command)
 	if len(params) == 0 {
-		return "", false, nil
+		return dialog.Result{}, false, nil
 	}
 
-	content := dialog.Content{Description: s.Description, Command: s.Command}
-	filled, err = dialog.Run(content, params, os.Stdin, os.Stderr)
+	content := dialog.Content{
+		Description: s.Description,
+		Command:     s.Command,
+		EnterHint:   hints.enter,
+		InsertHint:  hints.insert,
+	}
+	result, err := dialog.Run(content, params, os.Stdin, os.Stderr)
 	if errors.Is(err, dialog.ErrCanceled) {
-		return "", false, nil
+		return dialog.Result{}, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return dialog.Result{}, false, err
 	}
-	return filled, true, nil
+	return result, true, nil
 }
 
 func splitTags(tag string) []string {

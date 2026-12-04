@@ -114,7 +114,13 @@ The parameter form takes:
 | `shift+tab`, `up`, `ctrl+k` | previous parameter |
 | `left`, `right` | cycle through the default values of a parameter that has several |
 | `enter` | run the command |
+| `alt+enter` | insert the command as text instead of running it |
 | `esc`, `ctrl+c` | cancel |
+
+`ctrl+enter` cannot be bound for the second action: a terminal sends the same
+character for `enter` and `ctrl+enter`, so pet has no way to tell them apart.
+`alt+enter` arrives as its own key, which is why it is the one bound here. For
+`pet clip` the first key copies to the clipboard instead of running.
 
 The form shows the snippet description above the command, and the command is
 rebuilt from the values you type, so you can check the result before running

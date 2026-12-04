@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -15,7 +16,7 @@ func newSearchCmd(o *options) *cobra.Command {
 		Short: "Search snippets",
 		Long:  "Search snippets interactively (default filtering tool: fzf)",
 		RunE: func(*cobra.Command, []string) error {
-			return o.runSearch()
+			return o.runSearch(os.Stdout)
 		},
 	}
 	cmd.Flags().BoolVar(&o.flags.raw, "raw", false,
@@ -27,15 +28,20 @@ func newSearchCmd(o *options) *cobra.Command {
 	return cmd
 }
 
-func (o *options) runSearch() error {
-	commands, err := o.picker().commands(o.pickerOptions(), o.flags.raw)
+func (o *options) runSearch(out io.Writer) error {
+	picked, err := o.picker().commands(o.pickerOptions(), o.flags.raw, runHints)
 	if err != nil {
 		return err
 	}
 
-	fmt.Fprint(os.Stdout, strings.Join(commands, o.flags.delimiter))
-	if term.IsTerminal(int(os.Stdout.Fd())) {
-		fmt.Fprintln(os.Stdout)
+	// alt+enter in the form, or --raw: hand the command back for the shell.
+	if picked.insert {
+		fmt.Fprint(out, strings.Join(picked.commands, o.flags.delimiter))
+		if file, ok := out.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+			fmt.Fprintln(out)
+		}
+		return nil
 	}
-	return nil
+
+	return o.runCommands(picked.commands, out)
 }

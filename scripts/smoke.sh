@@ -83,15 +83,18 @@ contains "oneline shows description and command" "greeting" "$out"
 set_picker 'head -n 1'
 
 printf '\nSearching\n'
+out=$("$bin" search --raw)
+check "raw search returns the command text" "echo hello" "$out"
+
 out=$("$bin" search)
-check "search returns the first command" "echo hello" "$out"
+contains "search runs the command" "hello" "$out"
 
 set_picker 'sed -n 2p'
 out=$("$bin" search --raw)
 check "raw search keeps the placeholders" "echo <who=world>" "$out"
 
 set_picker 'false'
-out=$("$bin" search)
+out=$("$bin" search --raw)
 check "cancelling the picker prints nothing" "" "$out"
 
 set_picker 'exit 3'

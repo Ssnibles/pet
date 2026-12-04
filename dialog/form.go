@@ -29,11 +29,23 @@ const (
 	defaultHeight = 24
 )
 
-// Content is what the form shows above the parameters. The command is
-// previewed with the current values filled in.
+// Content is what the form shows above the parameters: the description, the
+// command, which is previewed with the current values filled in, and the words
+// used for its two commit keys.
 type Content struct {
 	Description string
 	Command     string
+	// EnterHint and InsertHint default to "run" and "insert".
+	EnterHint  string
+	InsertHint string
+}
+
+// Result is what the user committed to.
+type Result struct {
+	Command string
+	// Insert is set when the user asked for the command back rather than for
+	// it to be run.
+	Insert bool
 }
 
 // field is one parameter row. A field with options is cycled with the arrow
@@ -55,6 +67,7 @@ type form struct {
 	labels      int
 	fieldsWidth int
 	done        bool
+	insert      bool
 	cancel      bool
 }
 
@@ -113,6 +126,12 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "enter":
 			m.done = true
+			return m, tea.Quit
+		case "alt+enter":
+			// Terminals send the same byte for enter and ctrl+enter, so the
+			// second action is on a key that can be told apart.
+			m.done = true
+			m.insert = true
 			return m, tea.Quit
 		case "tab", "down", "ctrl+j":
 			m.move(1)
@@ -214,15 +233,29 @@ func (m *form) fieldLine(i int) string {
 	return line
 }
 
-// help lists the keys that do something in this form.
+// help lists the keys that do something in this form. Navigation is left out
+// because tab and the arrow keys are conventional, which keeps the line short
+// enough not to be truncated.
 func (m *form) help() []string {
-	keys := []string{"tab/ctrl+j next", "enter run", "esc cancel"}
+	keys := []string{
+		"enter " + or(m.content.EnterHint, "run"),
+		"alt+enter " + or(m.content.InsertHint, "insert"),
+		"esc cancel",
+	}
+
 	for i := range m.fields {
 		if len(m.fields[i].options) > 1 {
-			return append(keys, "left/right change")
+			return append([]string{"left/right change"}, keys...)
 		}
 	}
 	return keys
+}
+
+func or(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
 }
 
 func padRight(s string, width int) string {
@@ -275,9 +308,9 @@ func (m *form) collect() []Parameter {
 	return params
 }
 
-// Run opens the parameter form and returns the command with the values filled
-// in. It returns ErrCanceled when the user quits.
-func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (string, error) {
+// Run opens the parameter form and returns the filled command together with
+// what the user asked for. It returns ErrCanceled when the user quits.
+func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Result, error) {
 	if out == nil {
 		out = os.Stderr
 	}
@@ -288,24 +321,38 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (stri
 	// bubbletea cannot read keys from a pipe, so fail with a plain message
 	// instead of its internal reader error.
 	if file, ok := in.(*os.File); ok && !term.IsTerminal(int(file.Fd())) {
-		return "", errors.New("the parameter form needs a terminal")
+		return Result{}, errors.New("the parameter form needs a terminal")
 	}
 
 	final, err := tea.NewProgram(newForm(content, params, 0),
 		tea.WithInput(in), tea.WithOutput(out)).Run()
 	if err != nil {
-		return "", fmt.Errorf("run parameter form: %w", err)
+		return Result{}, fmt.Errorf("run parameter form: %w", err)
 	}
 
 	m, ok := final.(*form)
 	if !ok {
-		return "", errors.New("unexpected form state")
-	}
-	if m.cancel {
-		return "", ErrCanceled
+		return Result{}, errors.New("unexpected form state")
 	}
 
-	return Fill(content.Command, m.collect()), nil
+	clearForm(out, m.View())
+
+	if m.cancel {
+		return Result{}, ErrCanceled
+	}
+
+	return Result{Command: Fill(content.Command, m.collect()), Insert: m.insert}, nil
+}
+
+// clearForm removes the form from the screen. bubbletea keeps every line of its
+// last frame apart from the final one, which would otherwise be left behind
+// above the shell prompt.
+func clearForm(out io.Writer, view string) {
+	lines := strings.Count(view, "\n")
+	if lines == 0 {
+		return
+	}
+	fmt.Fprintf(out, "\r\033[%dA\033[0J", lines)
 }
 
 // updateWidths sizes the value area to what the terminal has left.

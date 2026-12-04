@@ -29,12 +29,19 @@ func newClipCmd(o *options) *cobra.Command {
 }
 
 func (o *options) runClip() error {
-	commands, err := o.picker().commands(o.pickerOptions(), o.flags.raw)
+	picked, err := o.picker().commands(o.pickerOptions(), o.flags.raw, copyHints)
 	if err != nil {
 		return err
 	}
 
-	command := strings.Join(commands, o.flags.delimiter)
+	command := strings.Join(picked.commands, o.flags.delimiter)
+
+	// alt+enter in the form, or --raw: print the command instead of copying it.
+	if picked.insert {
+		fmt.Println(command)
+		return nil
+	}
+
 	if o.flags.showCommand && command != "" {
 		fmt.Printf("%s: %s\n", color.YellowString("Command"), command)
 	}

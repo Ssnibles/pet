@@ -27,15 +27,24 @@ func newExecCmd(o *options) *cobra.Command {
 }
 
 func (o *options) exec(in io.ReadCloser, out io.Writer) error {
-	commands, err := o.picker().commands(o.pickerOptions(), false)
+	picked, err := o.picker().commands(o.pickerOptions(), false, runHints)
 	if err != nil {
 		return err
 	}
 
+	if picked.insert {
+		fmt.Fprintln(out, strings.Join(picked.commands, o.flags.delimiter))
+		return nil
+	}
+
+	return o.runCommands(picked.commands, out)
+}
+
+// runCommands joins the commands and runs them through the configured shell.
+func (o *options) runCommands(commands []string, out io.Writer) error {
 	command := strings.Join(commands, o.flags.delimiter)
 	if !o.flags.silent {
 		fmt.Fprintf(out, "> %s\n", command)
 	}
-
-	return o.runner().run(command, in, out)
+	return o.runner().run(command, os.Stdin, out)
 }

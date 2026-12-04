@@ -60,3 +60,23 @@ func TestExecReportsTheSelectCommandFailure(t *testing.T) {
 	var out bytes.Buffer
 	assert.ErrorContains(t, o.exec(mockInput(""), &out), "run")
 }
+
+func TestSearchInsertsTheCommandWithRaw(t *testing.T) {
+	requirePOSIX(t)
+	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo one"})
+	o.flags.raw = true
+
+	var out bytes.Buffer
+	require.NoError(t, o.runSearch(&out))
+	assert.Equal(t, "echo one", out.String(), "raw prints the command and runs nothing")
+}
+
+func TestSearchRunsTheCommandWithoutRaw(t *testing.T) {
+	requirePOSIX(t)
+	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo one"})
+
+	var out bytes.Buffer
+	require.NoError(t, o.runSearch(&out))
+	assert.Contains(t, out.String(), "> echo one")
+	assert.Contains(t, out.String(), "\none\n", "the command ran")
+}

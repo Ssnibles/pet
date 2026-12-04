@@ -31,6 +31,8 @@ func key(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyShiftTab}
 	case "enter":
 		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "alt+enter":
+		return tea.KeyMsg{Type: tea.KeyEnter, Alt: true}
 	case "ctrl+j":
 		return tea.KeyMsg{Type: tea.KeyCtrlJ}
 	case "ctrl+k":
@@ -336,4 +338,31 @@ func TestFormIgnoresMessagesWithoutFields(t *testing.T) {
 // testForm builds a form for command with its parameters parsed.
 func testForm(command string, width int) *form {
 	return newForm(Content{Command: command}, ParseParams(command), width)
+}
+
+func TestFormEnterRunsAndAltEnterInserts(t *testing.T) {
+	m := testForm("echo <a=1>", 60)
+	m = press(m, "enter")
+	assert.True(t, m.done)
+	assert.False(t, m.insert, "enter asks for the command to be run")
+
+	m = testForm("echo <a=1>", 60)
+	m = press(m, "alt+enter")
+	assert.True(t, m.done)
+	assert.True(t, m.insert, "alt+enter asks for the command back")
+}
+
+func TestFormHelpNamesTheActions(t *testing.T) {
+	m := newForm(Content{Command: "echo <a>", EnterHint: "copy", InsertHint: "print"}, ParseParams("echo <a>"), 60)
+	help := stripANSI(m.View())
+	assert.Contains(t, help, "enter copy")
+	assert.Contains(t, help, "alt+enter print")
+}
+
+func TestFormHelpMentionsCyclingOnlyWhenUseful(t *testing.T) {
+	m := testForm("echo <a> <b=|_one_||_two_|>", 60)
+	assert.Contains(t, stripANSI(m.View()), "left/right change")
+
+	plain := testForm("echo <a> <b>", 60)
+	assert.NotContains(t, stripANSI(plain.View()), "left/right change")
 }
