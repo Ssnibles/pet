@@ -1,36 +1,28 @@
 package snippet
 
 import (
-	"log"
-	"os"
+	"fmt"
+	"io/fs"
 	"path/filepath"
-	"regexp"
-
-	"github.com/knqyf263/pet/path"
 )
 
-var tomlRegEx = regexp.MustCompile(`^.+\.(toml)$`)
-
-// getFiles returns a list of files in the specified directory.
-func getFiles(dir string) (fileList []string) {
-	absPath, err := path.Expand(dir)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	err = filepath.Walk(
-		absPath,
-		func(p string, f os.FileInfo, err error) error {
-			if err == nil && tomlRegEx.MatchString(f.Name()) {
-				fileList = append(fileList, p)
-			}
+// tomlFiles returns every TOML file below dir, sorted.
+func tomlFiles(dir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
 			return nil
-		},
-	)
-
+		}
+		if filepath.Ext(d.Name()) == ".toml" {
+			files = append(files, p)
+		}
+		return nil
+	})
 	if err != nil {
-		log.Fatal(err)
+		return nil, fmt.Errorf("scan snippet directory: %w", err)
 	}
-
-	return fileList
+	return files, nil
 }

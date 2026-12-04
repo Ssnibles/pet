@@ -148,9 +148,9 @@ func scanMultiLine(prompt string, secondMessage string, out io.Writer, in io.Rea
 
 // createAndEditSnippet creates and saves a given snippet to the main snippet file
 // then opens the configured editor to edit the snippet file at startLine.
-func createAndEditSnippet(newSnippet snippet.SnippetInfo, snippets snippet.Snippets, startLine int) error {
+func createAndEditSnippet(newSnippet snippet.SnippetInfo, snippets *snippet.Snippets, startLine int) error {
 	snippets.Snippets = append(snippets.Snippets, newSnippet)
-	if err := snippets.Save(); err != nil {
+	if err := snippets.Save(config.Conf.General.SnippetFile); err != nil {
 		return err
 	}
 
@@ -207,8 +207,8 @@ func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
 	var tags []string
 
 	// Load snippets from the main file only
-	var snippets snippet.Snippets
-	if err := snippets.Load(false); err != nil {
+	snippets, err := snippetStore().Load(false)
+	if err != nil {
 		return err
 	}
 
@@ -275,7 +275,7 @@ func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
 	}
 
 	snippets.Snippets = append(snippets.Snippets, newSnippet)
-	if err = snippets.Save(); err != nil {
+	if err = snippets.Save(config.Conf.General.SnippetFile); err != nil {
 		return err
 	}
 

@@ -14,23 +14,23 @@ import (
 	"github.com/knqyf263/pet/snippet"
 )
 
+// snippetStore describes the snippet files the configured paths point at.
+func snippetStore() snippet.Store {
+	return snippet.Store{
+		File:   config.Conf.General.SnippetFile,
+		Dirs:   config.Conf.General.SnippetDirs,
+		SortBy: config.Conf.General.SortBy,
+	}
+}
+
 func filter(options []string, tag string, raw bool) (commands []string, err error) {
-	var snippets snippet.Snippets
-	if err := snippets.Load(true); err != nil {
-		return commands, fmt.Errorf("load snippet failed: %v", err)
+	snippets, err := snippetStore().Load(true)
+	if err != nil {
+		return commands, fmt.Errorf("load snippets: %w", err)
 	}
 
-	// Filter the snippets by specified tag if any
-	if 0 < len(tag) {
-		var filteredSnippets snippet.Snippets
-		for _, snippet := range snippets.Snippets {
-			for _, t := range snippet.Tag {
-				if tag == t {
-					filteredSnippets.Snippets = append(filteredSnippets.Snippets, snippet)
-				}
-			}
-		}
-		snippets = filteredSnippets
+	if tag != "" {
+		snippets = snippets.FilterByTags([]string{tag})
 	}
 
 	snippetTexts := map[string]snippet.SnippetInfo{}
@@ -101,22 +101,13 @@ func filter(options []string, tag string, raw bool) (commands []string, err erro
 // options are simply the list of arguments to pass to the select command (ex. --query for fzf)
 // tag is used to filter the list of snippets by the tag field in the snippet
 func selectFile(options []string, tag string) (snippetFile string, err error) {
-	var snippets snippet.Snippets
-	if err := snippets.Load(true); err != nil {
-		return snippetFile, fmt.Errorf("load snippet failed: %v", err)
+	snippets, err := snippetStore().Load(true)
+	if err != nil {
+		return "", fmt.Errorf("load snippets: %w", err)
 	}
 
-	// Filter the snippets by specified tag if any
-	if 0 < len(tag) {
-		var filteredSnippets snippet.Snippets
-		for _, snippet := range snippets.Snippets {
-			for _, t := range snippet.Tag {
-				if tag == t {
-					filteredSnippets.Snippets = append(filteredSnippets.Snippets, snippet)
-				}
-			}
-		}
-		snippets = filteredSnippets
+	if tag != "" {
+		snippets = snippets.FilterByTags([]string{tag})
 	}
 
 	// Create a map of (desc, command, tags) string to SnippetInfo

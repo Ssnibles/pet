@@ -6,7 +6,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/knqyf263/pet/config"
-	"github.com/knqyf263/pet/snippet"
 	runewidth "github.com/mattn/go-runewidth"
 	"github.com/spf13/cobra"
 )
@@ -24,13 +23,13 @@ var listCmd = &cobra.Command{
 }
 
 func list(cmd *cobra.Command, args []string) error {
-	var snippets snippet.Snippets
-	if err := snippets.Load(true); err != nil {
+	snippets, err := snippetStore().Load(true)
+	if err != nil {
 		return err
 	}
 
 	if config.Flag.FilterTag != "" {
-		snippets.Snippets = snippets.FilterByTags(strings.Split(config.Flag.FilterTag, ","))
+		snippets = snippets.FilterByTags(strings.Split(config.Flag.FilterTag, ","))
 	}
 
 	col := config.Conf.General.Column

@@ -2,15 +2,19 @@ package snippet
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
-	"sort"
+	"strings"
 
-	"github.com/knqyf263/pet/config"
 	"github.com/knqyf263/pet/path"
 	"github.com/pelletier/go-toml"
 )
+
+// DefaultFormat is used when the config does not set one.
+const DefaultFormat = "[$description]: $command $tags"
 
 type Snippets struct {
 	Snippets []SnippetInfo
@@ -24,185 +28,259 @@ type SnippetInfo struct {
 	Output      string
 }
 
-// Loads snippets from the main snippet file and all snippet
-// files in snippet directories if present
-func (snippets *Snippets) Load(includeDirs bool) error {
-	// Create a list of snippet files to load snippets from
-	var snippetFiles []string
+// Store describes where snippets are read from and how they are ordered.
+type Store struct {
+	File   string
+	Dirs   []string
+	SortBy string
+}
 
-	// Load snippets from the main snippet file
-	snippetFilePath := config.Conf.General.SnippetFile
-	absSnippetFilePath, err := path.Expand(snippetFilePath)
+// Load reads the main snippet file and, if includeDirs is set, every TOML
+// file below the configured snippet directories.
+func (st Store) Load(includeDirs bool) (*Snippets, error) {
+	files, err := st.files(includeDirs)
+	if err != nil {
+		return nil, err
+	}
+
+	snippets := &Snippets{}
+	for _, file := range files {
+		list, err := loadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		snippets.Snippets = append(snippets.Snippets, list...)
+	}
+
+	snippets.Sort(st.SortBy)
+	return snippets, nil
+}
+
+func (st Store) files(includeDirs bool) ([]string, error) {
+	var files []string
+
+	if st.File != "" {
+		abs, err := path.Expand(st.File)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(abs); err != nil {
+			if os.IsNotExist(err) {
+				return nil, fmt.Errorf(
+					"snippet file not found: %s\nRun 'pet configure' and set a correct path, "+
+						"or set snippetdirs only", st.File)
+			}
+			return nil, fmt.Errorf("stat snippet file: %w", err)
+		}
+		files = append(files, abs)
+	}
+
+	if st.File == "" && len(st.Dirs) == 0 {
+		return nil, errors.New("no snippet file or snippet directory configured")
+	}
+
+	if !includeDirs {
+		return files, nil
+	}
+
+	for _, dir := range st.Dirs {
+		abs, err := path.Expand(dir)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(abs); err != nil {
+			if os.IsNotExist(err) {
+				return nil, fmt.Errorf("snippet directory not found: %s", dir)
+			}
+			return nil, fmt.Errorf("stat snippet directory: %w", err)
+		}
+		dirFiles, err := tomlFiles(abs)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, dirFiles...)
+	}
+
+	return files, nil
+}
+
+func loadFile(file string) ([]SnippetInfo, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("read snippet file: %w", err)
+	}
+
+	var parsed Snippets
+	if err := toml.Unmarshal(data, &parsed); err != nil {
+		return nil, fmt.Errorf("parse snippet file %s: %w", file, err)
+	}
+
+	for i := range parsed.Snippets {
+		parsed.Snippets[i].Filename = file
+	}
+
+	return parsed.Snippets, nil
+}
+
+// Save writes each snippet back to the file it came from. Snippets without a
+// filename go to mainFile.
+func (s *Snippets) Save(mainFile string) error {
+	if mainFile == "" {
+		return errors.New("no snippet file configured")
+	}
+
+	abs, err := path.Expand(mainFile)
 	if err != nil {
 		return err
 	}
 
-	if _, err := os.Stat(absSnippetFilePath); err == nil {
-		snippetFiles = append(snippetFiles, absSnippetFilePath)
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("failed to load snippet file. %v", err)
-	} else {
-		return fmt.Errorf(
-			`snippet file not found. %s
-Please run 'pet configure' and provide a correct file path, or remove this
-if you only want to provide snippetdirs instead`,
-			snippetFilePath,
-		)
-	}
-
-	if includeDirs {
-		for _, dir := range config.Conf.General.SnippetDirs {
-			absDir, err := path.Expand(dir)
-			if err != nil {
-				return err
-			}
-
-			if _, err := os.Stat(absDir); err != nil {
-				if os.IsNotExist(err) {
-					return fmt.Errorf("snippet directory not found. %s", dir)
-				}
-			}
-			snippetFiles = append(snippetFiles, getFiles(dir)...)
+	byFile := map[string][]SnippetInfo{}
+	for _, sn := range s.Snippets {
+		file := sn.Filename
+		if file == "" {
+			file = abs
 		}
+		byFile[file] = append(byFile[file], sn)
 	}
 
-	// Read files and load snippets
-	for _, file := range snippetFiles {
-		absFile, err := path.Expand(file)
-		if err != nil {
+	files := make([]string, 0, len(byFile))
+	for file := range byFile {
+		files = append(files, file)
+	}
+	slices.Sort(files)
+
+	for _, file := range files {
+		var buf bytes.Buffer
+		if err := toml.NewEncoder(&buf).Encode(Snippets{Snippets: byFile[file]}); err != nil {
+			return fmt.Errorf("encode snippets for %s: %w", file, err)
+		}
+		if err := writeFile(file, buf.Bytes()); err != nil {
 			return err
 		}
-
-		f, err := os.ReadFile(absFile)
-		if err != nil {
-			return fmt.Errorf("failed to load snippet file. %v", err)
-		}
-
-		tmp := Snippets{}
-		err = toml.Unmarshal(f, &tmp)
-		if err != nil {
-			return fmt.Errorf("failed to parse snippet file. %v", err)
-		}
-
-		for _, snippet := range tmp.Snippets {
-			snippet.Filename = file
-			snippets.Snippets = append(snippets.Snippets, snippet)
-		}
-	}
-
-	snippets.Order()
-	return nil
-}
-
-// Save saves the snippets to toml file.
-func (snippets *Snippets) Save() error {
-	snippetFiles := make(map[string][]SnippetInfo)
-
-	// Need to construct a bunch of snippet files if we have multiple snippet files and then save them all
-	for _, snippet := range snippets.Snippets {
-		if snippet.Filename == "" {
-			// No filename => just save to main snippet file
-			snippet.Filename = config.Conf.General.SnippetFile
-		}
-		snippetFiles[snippet.Filename] = append(snippetFiles[snippet.Filename], snippet)
-	}
-
-	// Save all snippet files
-	for file, snippets := range snippetFiles {
-		absFilePath, err := path.Expand(file)
-		if err != nil {
-			return fmt.Errorf("save snippet file: %w", err)
-		}
-
-		// Overwrite snippet file with snippets
-		f, err := os.Create(absFilePath)
-		if err != nil {
-			return fmt.Errorf("create snippet file: %w", err)
-		}
-		defer f.Close()
-
-		err = toml.NewEncoder(f).Encode(Snippets{Snippets: snippets})
-		if err != nil {
-			return fmt.Errorf("encode snippet file: %w", err)
-		}
 	}
 
 	return nil
 }
 
-// ToString returns the contents of toml file.
-func (snippets *Snippets) ToString() (string, error) {
-	var buffer bytes.Buffer
-	err := toml.NewEncoder(&buffer).Encode(snippets)
-	if err != nil {
-		return "", fmt.Errorf("failed to convert struct to TOML string: %v", err)
+// TOML returns the snippets as a TOML document.
+func (s *Snippets) TOML() (string, error) {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(s); err != nil {
+		return "", fmt.Errorf("convert snippets to TOML: %w", err)
 	}
-	return buffer.String(), nil
+	return buf.String(), nil
 }
 
-// Order snippets regarding SortBy option defined in config toml
-// Prefix "-" reverses the order, default is "recency", "+<expressions>" is the same as "<expression>"
-func (snippets *Snippets) Order() {
-	sortBy := config.Conf.General.SortBy
-	switch {
-	case sortBy == "command" || sortBy == "+command":
-		sort.Sort(ByCommand(snippets.Snippets))
-	case sortBy == "-command":
-		sort.Sort(sort.Reverse(ByCommand(snippets.Snippets)))
+// Sort orders snippets by the configured key. A leading "-" reverses the
+// order. Unknown or empty keys leave the order untouched.
+func (s *Snippets) Sort(sortBy string) {
+	key := strings.TrimPrefix(strings.TrimPrefix(sortBy, "-"), "+")
 
-	case sortBy == "description" || sortBy == "+description":
-		sort.Sort(ByDescription(snippets.Snippets))
-	case sortBy == "-description":
-		sort.Sort(sort.Reverse(ByDescription(snippets.Snippets)))
-
-	case sortBy == "output" || sortBy == "+output":
-		sort.Sort(ByOutput(snippets.Snippets))
-	case sortBy == "-output":
-		sort.Sort(sort.Reverse(ByOutput(snippets.Snippets)))
-
-	case sortBy == "-recency":
-		snippets.reverse()
-	}
-}
-
-// FilterByTags filters snippets by tags.
-func (snippets *Snippets) FilterByTags(tags []string) (filteredSnippets []SnippetInfo) {
-	for _, snippet := range snippets.Snippets {
-		if len(snippet.Tag) == 0 {
-			continue
+	var cmp func(a, b SnippetInfo) int
+	switch key {
+	case "command":
+		cmp = func(a, b SnippetInfo) int { return strings.Compare(a.Command, b.Command) }
+	case "description":
+		cmp = func(a, b SnippetInfo) int { return strings.Compare(a.Description, b.Description) }
+	case "output":
+		cmp = func(a, b SnippetInfo) int { return strings.Compare(a.Output, b.Output) }
+	case "recency", "":
+		if sortBy == "-recency" {
+			slices.Reverse(s.Snippets)
 		}
+		return
+	default:
+		return
+	}
 
+	// A bare key sorts descending, which is what pet has always done.
+	if strings.HasPrefix(sortBy, "-") {
+		slices.SortFunc(s.Snippets, cmp)
+	} else {
+		slices.SortFunc(s.Snippets, func(a, b SnippetInfo) int { return cmp(b, a) })
+	}
+}
+
+// FilterByTags returns the snippets that carry at least one of the tags.
+func (s *Snippets) FilterByTags(tags []string) *Snippets {
+	filtered := &Snippets{}
+	for _, sn := range s.Snippets {
 		for _, tag := range tags {
-			if slices.Contains(snippet.Tag, tag) {
-				filteredSnippets = append(filteredSnippets, snippet)
+			if slices.Contains(sn.Tag, tag) {
+				filtered.Snippets = append(filtered.Snippets, sn)
 				break
 			}
 		}
 	}
-
-	return filteredSnippets
+	return filtered
 }
 
-func (snippets *Snippets) reverse() {
-	for i, j := 0, len(snippets.Snippets)-1; i < j; i, j = i+1, j-1 {
-		snippets.Snippets[i], snippets.Snippets[j] = snippets.Snippets[j], snippets.Snippets[i]
+// FindByDescription returns the first snippet with the given description.
+func (s *Snippets) FindByDescription(description string) (SnippetInfo, bool) {
+	for _, sn := range s.Snippets {
+		if sn.Description == description {
+			return sn, true
+		}
 	}
+	return SnippetInfo{}, false
 }
 
-type ByCommand []SnippetInfo
+// DisplayCommand returns the command with newlines escaped so it fits on one
+// line.
+func (s SnippetInfo) DisplayCommand() string {
+	return strings.ReplaceAll(s.Command, "\n", `\n`)
+}
 
-func (a ByCommand) Len() int           { return len(a) }
-func (a ByCommand) Swap(i, j int)      { a[i], a[j] = a[j], a[i] }
-func (a ByCommand) Less(i, j int) bool { return a[i].Command > a[j].Command }
+// DisplayTags returns the tags as a "#tag" list.
+func (s SnippetInfo) DisplayTags() string {
+	tags := make([]string, 0, len(s.Tag))
+	for _, tag := range s.Tag {
+		tags = append(tags, "#"+tag)
+	}
+	return strings.Join(tags, " ")
+}
 
-type ByDescription []SnippetInfo
+// FormatLine fills the $description, $command and $tags placeholders of tmpl.
+func FormatLine(tmpl, description, command, tags string) string {
+	line := strings.ReplaceAll(tmpl, "$description", description)
+	line = strings.ReplaceAll(line, "$command", command)
+	return strings.ReplaceAll(line, "$tags", tags)
+}
 
-func (a ByDescription) Len() int           { return len(a) }
-func (a ByDescription) Swap(i, j int)      { a[i], a[j] = a[j], a[i] }
-func (a ByDescription) Less(i, j int) bool { return a[i].Description > a[j].Description }
+// writeFile replaces name atomically and keeps the existing permissions. The
+// snippet file can hold tokens, so a new file is only readable by its owner.
+func writeFile(name string, data []byte) error {
+	mode := os.FileMode(0o600)
+	if fi, err := os.Stat(name); err == nil {
+		mode = fi.Mode().Perm()
+	}
 
-type ByOutput []SnippetInfo
+	dir := filepath.Dir(name)
+	f, err := os.CreateTemp(dir, ".pet-*")
+	if err != nil {
+		return fmt.Errorf("create temporary file: %w", err)
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
 
-func (a ByOutput) Len() int           { return len(a) }
-func (a ByOutput) Swap(i, j int)      { a[i], a[j] = a[j], a[i] }
-func (a ByOutput) Less(i, j int) bool { return a[i].Output > a[j].Output }
+	if err := f.Chmod(mode); err != nil {
+		f.Close()
+		return fmt.Errorf("set permissions on %s: %w", tmp, err)
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return fmt.Errorf("write %s: %w", tmp, err)
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return fmt.Errorf("sync %s: %w", tmp, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", tmp, err)
+	}
+
+	if err := os.Rename(tmp, name); err != nil {
+		return fmt.Errorf("replace %s: %w", name, err)
+	}
+	return nil
+}

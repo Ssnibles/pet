@@ -23,6 +23,10 @@ type Snippet struct {
 	UpdatedAt time.Time
 }
 
+func mainStore() snippet.Store {
+	return snippet.Store{File: config.Conf.General.SnippetFile}
+}
+
 // AutoSync syncs snippets automatically
 func AutoSync(filePath string) error {
 	client, err := NewSyncClient()
@@ -80,12 +84,12 @@ func NewSyncClient() (Client, error) {
 // upload uploads snippets from the main snippet file
 // to the remote repository - directories are ignored
 func upload(client Client) (err error) {
-	var snippets snippet.Snippets
-	if err := snippets.Load(false); err != nil {
+	snippets, err := mainStore().Load(false)
+	if err != nil {
 		return errors.Wrap(err, "Failed to load the local snippets")
 	}
 
-	body, err := snippets.ToString()
+	body, err := snippets.TOML()
 	if err != nil {
 		return err
 	}
@@ -101,12 +105,12 @@ func upload(client Client) (err error) {
 // download downloads snippets from the remote repository
 // and saves them to the main snippet file - directories ignored
 func download(content string) error {
-	var snippets snippet.Snippets
-	if err := snippets.Load(false); err != nil {
+	snippets, err := mainStore().Load(false)
+	if err != nil {
 		return err
 	}
 
-	body, err := snippets.ToString()
+	body, err := snippets.TOML()
 	if err != nil {
 		return err
 	}
