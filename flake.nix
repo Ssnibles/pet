@@ -132,6 +132,7 @@
           fmt = mkMakeApp pkgs "fmt";
           build = mkMakeApp pkgs "build";
           smoke = mkMakeApp pkgs "smoke";
+          vuln = mkMakeApp pkgs "vuln";
         }
       );
 

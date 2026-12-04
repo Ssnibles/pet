@@ -7,6 +7,7 @@
 	fmt \
 	test \
 	check \
+	vuln \
 	completions \
 	smoke
 
@@ -44,3 +45,7 @@ completions: build
 # smoke runs the CLI end to end with a stand-in for fzf.
 smoke: build
 	./scripts/smoke.sh ./pet
+
+# vuln needs network access to download the vulnerability database.
+vuln:
+	govulncheck ./...

@@ -652,6 +652,7 @@ From a checkout:
 | `nix run .#check` | `make check` |
 | `nix run .#build` | `make build` |
 | `nix run .#smoke` | `make smoke` |
+| `nix run .#vuln` | `make vuln` |
 | `nix fmt` | format every `.nix` file |
 
 The `nix run .#<target>` apps run the matching make target in the current
