@@ -105,6 +105,16 @@ Hello `<subject=|_John_||_Sam_||_Jane Doe = special #chars_|>`
 
 The values in this case would be :Hello \<subject=\|\_<mark>John</mark>\_\|\|\_<mark>Sam</mark>\_\|\|\_<mark>Jane Doe = special #chars</mark>\_\|\>
 
+The parameter form takes:
+
+| Key | Action |
+| --- | --- |
+| `tab`, `down` | next parameter |
+| `shift+tab`, `up` | previous parameter |
+| `left`, `right` | cycle through the default values of a parameter that has several |
+| `enter` | run the command |
+| `esc`, `ctrl+c` | cancel |
+
 # Examples
 Some examples are shown below.
 
@@ -279,6 +289,7 @@ Usage:
 
 Available Commands:
   clip        Copy the selected commands
+  completion  Generate the autocompletion script for the specified shell
   configure   Edit config file
   edit        Edit snippet file
   exec        Run the selected commands
@@ -327,30 +338,35 @@ Run `pet configure`
 
 ```
 [General]
-  snippetfile = "path/to/snippet" # specify snippet directory
-  editor = "vim"                  # your favorite text editor
-  column = 40                     # column size for list command
-  selectcmd = "fzf"               # selector command for edit command (fzf or peco)
-  backend = "gist"                # specify backend service to sync snippets (gist, ghe or gitlab, default: gist)
-  sortby  = "description"         # specify how snippets get sorted (recency (default), -recency, description, -description, command, -command, output, -output)
-  cmd = ["sh", "-c"]              # specify the command to execute the snippet with
-  color = false                   # enables output coloring with fzf, same as '--color' flag
-  format = "[$description]: $command $tags" controls the format of the output when searching
+  snippetfile = "path/to/snippet"  # specify the main snippet file
+  snippetdirs = ["path/to/dir"]    # additional snippet directories (optional)
+  editor = "vim"                   # your favourite text editor
+  column = 40                      # column size for list command
+  selectcmd = "fzf"                # selector command for edit command (fzf or peco)
+  backend = "gist"                 # service used to sync snippets (gist, ghe or gitlab, default: gist)
+  sortby = "description"           # sort order (recency (default), -recency, description, -description, command, -command, output, -output)
+  cmd = ["sh", "-c"]               # command used to run a snippet
+  color = false                    # colour the picker output, same as '--color'
+  format = "[$description]: $command $tags"  # format of the picker output
 
 [Gist]
-  file_name = "pet-snippet.toml"  # specify gist file name
-  access_token = ""               # your access token
-  gist_id = ""                    # Gist ID
-  public = false                  # public or priate
-  auto_sync = false               # sync automatically when editing snippets
+  file_name = "pet-snippet.toml"   # specify gist file name
+  access_token = ""                # your access token
+  gist_id = ""                     # Gist ID
+  public = false                   # public or private
+  auto_sync = false                # sync automatically when editing snippets
 
 [GitLab]
-  file_name = "pet-snippet.toml"  # specify GitLab Snippets file name
-  access_token = "XXXXXXXXXXXXX"  # your access token
-  id = ""                         # GitLab Snippets ID
-  visibility = "private"          # public or internal or private
-  auto_sync = false               # sync automatically when editing snippets
+  file_name = "pet-snippet.toml"   # specify GitLab Snippets file name
+  access_token = "XXXXXXXXXXXXX"   # your access token
+  url = ""                         # GitLab base URL, for a self-hosted instance
+  id = ""                          # GitLab Snippets ID
+  visibility = "private"           # public or internal or private
+  skip_ssl = false                 # skip TLS verification (self-signed hosts only)
+  auto_sync = false                # sync automatically when editing snippets
 ```
+
+Keys are matched case-insensitively, so `snippetfile` and `SnippetFile` set the same option.
 
 ## Multi directory and multi file setup
 
@@ -367,7 +383,6 @@ Example1: single directory
   access_token = ""               # your access token
   gist_id = ""                    # Gist ID
   public = false                  # public or priate
-  auto_sync = false               # sync automatically when editing snippets
 ```
 
 ```
@@ -445,6 +460,8 @@ pet exec -t google
 
 [ping]: ping 8.8.8.8 #network #google
 ```
+
+Several tags can be given at once as a comma separated list, for example `pet search -t network,google`.
 
 ## Sync
 ### Gist
