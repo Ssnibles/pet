@@ -31,6 +31,11 @@ jobs:
         run: make vet
         shell: bash
 
+      - name: Build and run the smoke script
+        if: matrix.os == 'ubuntu-latest'
+        run: make smoke
+        shell: bash
+
       - name: Check formatting and lint
         if: matrix.os == 'ubuntu-latest'
         uses: golangci/golangci-lint-action@v8

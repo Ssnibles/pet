@@ -1,0 +1,152 @@
+# Demo snippets for trying pet out.
+#
+# Load them without touching your own snippet file:
+#
+#   ./scripts/demo.sh search      (or: make demo)
+#   ./scripts/demo.sh list -t git
+#
+# They cover the shapes pet supports: tags, one parameter, several parameters,
+# alternative defaults, a repeated parameter, a multiline command, the Output
+# field, a command long enough to need truncation, and a wide-character
+# description for checking column alignment.
+
+[[Snippets]]
+Description = 'Git: current branch'
+command = 'git branch --show-current'
+Tag = ['git']
+Output = ''
+
+[[Snippets]]
+Description = 'Git: recent commits'
+command = 'git log --oneline --graph --decorate -20'
+Tag = ['git']
+Output = ''
+
+[[Snippets]]
+Description = 'Git: files changed on this branch'
+command = 'git diff --name-only HEAD'
+Tag = ['git', 'review']
+Output = ''
+
+[[Snippets]]
+Description = 'Git: long one line log'
+command = 'git log --all --pretty=format:"%C(auto)%h %C(blue)%ad %C(green)%an %C(reset)%s" --date=short | head -50'
+Tag = ['git']
+Output = ''
+
+[[Snippets]]
+Description = 'Git: 最新のコミット'
+command = 'git log -1 --stat'
+Tag = ['git']
+Output = ''
+
+[[Snippets]]
+Description = 'Disk: sizes in this directory'
+command = 'du -sh * | sort -h'
+Tag = ['disk']
+Output = ''
+
+[[Snippets]]
+Description = 'Disk: largest files below here'
+command = 'find . -type f -size +100M -exec ls -lh {} +'
+Tag = ['disk']
+Output = ''
+
+[[Snippets]]
+Description = 'Net: my public IP'
+command = 'curl -s https://ifconfig.me'
+Tag = ['network']
+Output = '203.0.113.10'
+
+[[Snippets]]
+Description = 'Net: certificate dates for a host'
+command = 'echo | openssl s_client -connect <host=example.com>:443 2>/dev/null | openssl x509 -noout -dates'
+Tag = ['network', 'tls']
+Output = '''notBefore=Jan  1 00:00:00 2026 GMT
+notAfter=Apr  1 00:00:00 2026 GMT'''
+
+[[Snippets]]
+Description = 'Net: weather'
+command = 'curl -s "wttr.in/<city=|_London_||_Tokyo_||_Berlin_|>?0"'
+Tag = ['network']
+Output = ''
+
+[[Snippets]]
+Description = 'Net: ping a host'
+command = 'ping -c <count=4> <host=|_1.1.1.1_||_8.8.8.8_||_example.com_|>'
+Tag = ['network']
+Output = ''
+
+[[Snippets]]
+Description = 'Search: ripgrep a pattern'
+command = 'rg <pattern> <path=.>'
+Tag = ['search']
+Output = ''
+
+[[Snippets]]
+Description = 'Search: find a Go file by name'
+command = 'find <path=.> -iname "<name>*_test.go"'
+Tag = ['search', 'go']
+Output = ''
+
+[[Snippets]]
+Description = 'Process: find by name'
+command = 'ps aux | grep -i <name> | grep -v grep'
+Tag = ['process']
+Output = ''
+
+[[Snippets]]
+Description = 'Process: listening ports'
+command = 'ss -tulpn'
+Tag = ['process', 'network']
+Output = ''
+
+[[Snippets]]
+Description = 'Docker: running containers'
+command = 'docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
+Tag = ['docker']
+Output = ''
+
+[[Snippets]]
+Description = 'Docker: shell into a container'
+command = 'docker exec -it <container=web> sh'
+Tag = ['docker']
+Output = ''
+
+[[Snippets]]
+Description = 'Kubernetes: pods in a namespace'
+command = 'kubectl get pods -n <namespace=|_default_||_kube-system_||_ingress-nginx_|>'
+Tag = ['kubernetes']
+Output = ''
+
+[[Snippets]]
+Description = 'Kubernetes: follow logs'
+command = '''kubectl logs -f <pod> \
+  -n <namespace=default> \
+  --tail=<lines=100>'''
+Tag = ['kubernetes']
+Output = ''
+
+[[Snippets]]
+Description = 'Files: back a file up'
+command = 'cp <file=notes.txt> <file>.bak'
+Tag = ['files']
+Output = ''
+
+[[Snippets]]
+Description = 'Files: pretty print JSON'
+command = 'jq . <file=data.json>'
+Tag = ['files']
+Output = ''
+
+[[Snippets]]
+Description = 'Shell: random password'
+command = 'openssl rand -base64 <bytes=24>'
+Tag = ['shell']
+Output = ''
+
+[[Snippets]]
+Description = 'Shell: show the shell options'
+command = 'set -o'
+Tag = ['shell']
+Output = ''

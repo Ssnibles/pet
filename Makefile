@@ -9,7 +9,9 @@
 	check \
 	vuln \
 	completions \
-	smoke
+	smoke \
+	demo \
+	demo-list
 
 GOFILES := $(shell git ls-files '*.go')
 
@@ -49,3 +51,10 @@ smoke: build
 # vuln needs network access to download the vulnerability database.
 vuln:
 	govulncheck ./...
+
+# demo runs pet against a throwaway config seeded with the demo snippets.
+demo: build
+	./scripts/demo.sh search
+
+demo-list: build
+	./scripts/demo.sh list

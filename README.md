@@ -43,7 +43,7 @@ You can use variables (`<param>` or `<param=default_value>` ) in snippets.
 - [Features](#features)
   - [Edit snippets](#edit-snippets)
   - [Sync snippets](#sync-snippets)
-- [Hands-on Tutorial](#hands-on-tutorial)
+- [Trying it out](#trying-it-out)
 - [Usage](#usage)
 - [Snippet](#snippet)
 - [Configuration](#configuration)
@@ -268,6 +268,22 @@ export FZF_CTRL_R_OPTS="
   --bind '?:toggle-preview'
   --bind 'alt-s:execute(pet new --tag {2..})+abort'"
 ```
+
+# Trying it out
+The repository ships 23 demo snippets that cover tags, one and several
+parameters, alternative defaults, a repeated parameter, a multiline command and
+the Output field. Load them into a throwaway config so your own snippets stay
+untouched:
+
+```
+make demo                     # pet search with the demo snippets
+./scripts/demo.sh list -t git
+./scripts/demo.sh list --oneline
+./scripts/demo.sh exec -t shell
+```
+
+Changes made during a demo run are discarded when it exits. To keep the demo
+snippets, append `scripts/demo-snippets.toml` to your own snippet file.
 
 # Features
 

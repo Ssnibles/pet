@@ -141,6 +141,17 @@ check "a new snippet only goes to the main file" "4" "$count"
 extra=$(grep -c '\[\[Snippets\]\]' "$tmp/extra/extra.toml")
 check "the snippet directory is left alone" "1" "$extra"
 
+printf '\nDemo snippets\n'
+demo_file="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/demo-snippets.toml"
+mkdir -p "$tmp/demo"
+cat >"$tmp/demo/config.toml" <<DEMOCONF
+[General]
+snippetfile = "$demo_file"
+DEMOCONF
+want=$(grep -c '^Description = ' "$demo_file")
+out=$("$bin" --config "$tmp/demo/config.toml" list)
+check "every demo snippet loads" "$want" "$(printf '%s\n' "$out" | grep -c '^Description:')"
+
 printf '\nSync\n'
 if out=$("$bin" sync 2>&1); then
 	failmsg "sync without a token fails" "want: non-zero exit" "got: success"
