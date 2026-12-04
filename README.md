@@ -428,6 +428,11 @@ pet configure
 pet search --color
 ```
 
+The list of snippets is drawn by the selector command, not by pet, so its keys
+are the selector's. `fzf` already binds `ctrl+j`, `ctrl+n` and `down` to move
+down, and `ctrl+k`, `ctrl+p` and `up` to move up. Change them with `--bind` in
+`selectcmd` or with `FZF_DEFAULT_OPTS`.
+
 ## Tag
 You can use tags (delimiter: space).
 ```
