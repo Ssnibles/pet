@@ -5,183 +5,155 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
-	"time"
 
-	"github.com/briandowns/spinner"
-	"github.com/knqyf263/pet/config"
-	"github.com/pkg/errors"
-	"github.com/xanzy/go-gitlab"
+	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
 const (
-	gitlabTokenEnvVariable = "PET_GITLAB_ACCESS_TOKEN"
+	// GitLabTokenEnv is read when the GitLab access token is not in the config.
+	GitLabTokenEnv = "PET_GITLAB_ACCESS_TOKEN"
 )
 
-// GitLabClient manages communication with GitLab Snippets
-type GitLabClient struct {
-	Client *gitlab.Client
-	ID     int
+// GitLabOptions configures a GitLab snippet client.
+type GitLabOptions struct {
+	Token      string
+	FileName   string
+	ID         string
+	BaseURL    string
+	Visibility string
+	SkipSSL    bool
+	TokenEnv   string
 }
 
-// NewGitLabClient returns GitLabClient
-func NewGitLabClient() (Client, error) {
-	accessToken, err := getGitlabAccessToken()
-	if err != nil {
-		return nil, fmt.Errorf(`access_token is empty.
-Go https://gitlab.com/profile/personal_access_tokens and create access_token.
-Write access_token in config file (pet configure) or export $%v.
-		`, gitlabTokenEnvVariable)
-	}
-
-	u := "https://git.mydomain.com/api/v4"
-	id := 0
-
-	h := &http.Client{}
-
-	if config.Conf.GitLab.Url != "" {
-		fmt.Println(config.Conf.GitLab.Url)
-		u = config.Conf.GitLab.Url
-	}
-
-	if config.Conf.GitLab.SkipSsl == true {
-		tr := &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		}
-		h = &http.Client{Transport: tr}
-	}
-
-	c, err := gitlab.NewClient(accessToken, gitlab.WithBaseURL(u), gitlab.WithHTTPClient(h))
-	if err != nil {
-		return nil, errors.Wrapf(err, "Failed to create GitLab client: %d", id)
-	}
-
-	if config.Conf.GitLab.ID == "" {
-		client := GitLabClient{
-			Client: c,
-			ID:     id,
-		}
-
-		return client, nil
-	}
-
-	id, err = strconv.Atoi(config.Conf.GitLab.ID)
-	if err != nil {
-		return nil, errors.Wrapf(err, "Invalid GitLab Snippet ID: %d", id)
-	}
-
-	client := GitLabClient{
-		Client: c,
-		ID:     id,
-	}
-
-	return client, nil
+type gitlabClient struct {
+	client     *gitlab.Client
+	id         int64
+	fileName   string
+	visibility string
 }
 
-func getGitlabAccessToken() (string, error) {
-	if config.Conf.GitLab.AccessToken != "" {
-		return config.Conf.GitLab.AccessToken, nil
-	} else if os.Getenv(gitlabTokenEnvVariable) != "" {
-		return os.Getenv(gitlabTokenEnvVariable), nil
-	}
-	return "", errors.New("GitLab AccessToken not found in any source")
-}
-
-// GetSnippet returns the remote snippet
-func (g GitLabClient) GetSnippet() (*Snippet, error) {
-	s := spinner.New(spinner.CharSets[14], 100*time.Millisecond)
-	s.Start()
-	s.Suffix = " Getting GitLab Snippet..."
-	defer s.Stop()
-
-	if g.ID == 0 {
-		return &Snippet{}, nil
+// NewGitLabClient returns a client for GitLab snippets.
+func NewGitLabClient(o GitLabOptions) (Client, error) {
+	if o.Token == "" {
+		return nil, fmt.Errorf("%w: create a token at "+
+			"https://gitlab.com/-/user_settings/personal_access_tokens, set "+
+			"access_token in the config, or export $%s", ErrNoToken, o.TokenEnv)
 	}
 
-	snippet, res, err := g.Client.Snippets.GetSnippet(g.ID)
+	var options []gitlab.ClientOptionFunc
+	if o.BaseURL != "" {
+		options = append(options, gitlab.WithBaseURL(o.BaseURL))
+	}
+	if o.SkipSSL {
+		// Opt-in through skip_ssl, which exists for self-signed test hosts.
+		transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
+		options = append(options, gitlab.WithHTTPClient(&http.Client{Transport: transport}))
+	}
+
+	client, err := gitlab.NewClient(o.Token, options...)
 	if err != nil {
-		if res.StatusCode == 404 {
-			return nil, errors.Wrapf(err, "No GitLab Snippet ID (%d)", g.ID)
+		return nil, fmt.Errorf("create GitLab client: %w", err)
+	}
+
+	var id int64
+	if o.ID != "" {
+		id, err = strconv.ParseInt(o.ID, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid GitLab snippet ID %q: %w", o.ID, err)
 		}
-		return nil, errors.Wrapf(err, "Failed to get GitLab Snippet (ID: %d)", g.ID)
 	}
 
-	filename := config.Conf.GitLab.FileName
-	if snippet.FileName != filename {
-		return nil, fmt.Errorf("No snippet file in GitLab Snippet (ID: %d)", g.ID)
-	}
-
-	contentByte, _, err := g.Client.Snippets.SnippetContent(g.ID)
-	if err != nil {
-		return nil, errors.Wrapf(err, "Failed to get GitLab Snippet content (ID: %d)", g.ID)
-	}
-
-	content := string(contentByte)
-	if content == "" {
-		return nil, fmt.Errorf("%s is empty", filename)
-	}
-
-	return &Snippet{
-		Content:   content,
-		UpdatedAt: *snippet.UpdatedAt,
+	return &gitlabClient{
+		client:     client,
+		id:         id,
+		fileName:   o.FileName,
+		visibility: o.Visibility,
 	}, nil
 }
 
-// UploadSnippet uploads local snippets to GitLab Snippet
-func (g GitLabClient) UploadSnippet(content string) error {
-	if g.ID == 0 {
-		id, err := g.createSnippet(context.Background(), content)
-		if err != nil {
-			return errors.Wrap(err, "Failed to create GitLab Snippet")
-		}
-		fmt.Printf("GitLab Snippet ID: %d\n", id)
-	} else {
-		if err := g.updateSnippet(context.Background(), content); err != nil {
-			return errors.Wrap(err, "Failed to update GitLab Snippet")
-		}
+func (g *gitlabClient) GetSnippet(_ context.Context) (*Remote, error) {
+	if g.id == 0 {
+		return &Remote{}, nil
 	}
+
+	var snippet *gitlab.Snippet
+	var res *gitlab.Response
+	err := withSpinner("Getting GitLab snippet...", func() error {
+		var err error
+		snippet, res, err = g.client.Snippets.GetSnippet(g.id)
+		return err
+	})
+	if err != nil {
+		if res != nil && res.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("no GitLab snippet with ID %d: %w", g.id, err)
+		}
+		return nil, fmt.Errorf("get GitLab snippet %d: %w", g.id, err)
+	}
+
+	if snippet.FileName != g.fileName {
+		return nil, fmt.Errorf("GitLab snippet %d has no file named %s", g.id, g.fileName)
+	}
+
+	var content []byte
+	if err := withSpinner("Getting GitLab snippet content...", func() error {
+		var err error
+		content, _, err = g.client.Snippets.SnippetContent(g.id)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("get GitLab snippet content: %w", err)
+	}
+
+	if len(content) == 0 {
+		return nil, fmt.Errorf("%s is empty", g.fileName)
+	}
+
+	remote := &Remote{Content: string(content)}
+	if snippet.UpdatedAt != nil {
+		remote.UpdatedAt = *snippet.UpdatedAt
+	}
+
+	return remote, nil
+}
+
+func (g *gitlabClient) UploadSnippet(_ context.Context, content string) error {
+	if g.id != 0 {
+		return withSpinner("Updating GitLab snippet...", func() error {
+			options := &gitlab.UpdateSnippetOptions{
+				Title:       gitlab.Ptr("pet-snippet"),
+				FileName:    gitlab.Ptr(g.fileName),
+				Description: gitlab.Ptr("Snippet file generated by pet"),
+				Content:     gitlab.Ptr(content),
+				Visibility:  g.visibilityValue(),
+			}
+			if _, _, err := g.client.Snippets.UpdateSnippet(g.id, options); err != nil {
+				return fmt.Errorf("update GitLab snippet: %w", err)
+			}
+			return nil
+		})
+	}
+
+	var created *gitlab.Snippet
+	if err := withSpinner("Creating GitLab snippet...", func() error {
+		options := &gitlab.CreateSnippetOptions{
+			Title:       gitlab.Ptr("pet-snippet"),
+			FileName:    gitlab.Ptr(g.fileName),
+			Description: gitlab.Ptr("Snippet file generated by pet"),
+			Content:     gitlab.Ptr(content),
+			Visibility:  g.visibilityValue(),
+		}
+		var err error
+		created, _, err = g.client.Snippets.CreateSnippet(options)
+		return err
+	}); err != nil {
+		return fmt.Errorf("create GitLab snippet: %w", err)
+	}
+
+	fmt.Printf("GitLab snippet ID: %d\n", created.ID)
 	return nil
 }
 
-func (g GitLabClient) createSnippet(ctx context.Context, content string) (id int, err error) {
-	s := spinner.New(spinner.CharSets[14], 100*time.Millisecond)
-	s.Start()
-	s.Suffix = " Creating GitLab Snippet..."
-	defer s.Stop()
-
-	opt := &gitlab.CreateSnippetOptions{
-		Title:       gitlab.String("pet-snippet"),
-		FileName:    gitlab.String(config.Conf.GitLab.FileName),
-		Description: gitlab.String("Snippet file generated by pet"),
-		Content:     gitlab.String(content),
-		Visibility:  gitlab.Visibility(gitlab.VisibilityValue(config.Conf.GitLab.Visibility)),
-	}
-
-	ret, _, err := g.Client.Snippets.CreateSnippet(opt)
-	if err != nil {
-		return -1, errors.Wrap(err, "Failed to create GitLab Snippet")
-	}
-	return ret.ID, nil
-}
-
-func (g GitLabClient) updateSnippet(ctx context.Context, content string) (err error) {
-	s := spinner.New(spinner.CharSets[14], 100*time.Millisecond)
-	s.Start()
-	s.Suffix = " Updating GitLab Snippet..."
-	defer s.Stop()
-
-	opt := &gitlab.UpdateSnippetOptions{
-		Title:       gitlab.String("pet-snippet"),
-		FileName:    gitlab.String(config.Conf.GitLab.FileName),
-		Description: gitlab.String("Snippet file generated by pet"),
-		Content:     gitlab.String(content),
-		Visibility:  gitlab.Visibility(gitlab.VisibilityValue(config.Conf.GitLab.Visibility)),
-	}
-
-	_, _, err = g.Client.Snippets.UpdateSnippet(g.ID, opt)
-	if err != nil {
-		return errors.Wrap(err, "Failed to update GitLab Snippet")
-	}
-	return nil
+func (g *gitlabClient) visibilityValue() *gitlab.VisibilityValue {
+	visibility := gitlab.VisibilityValue(g.visibility)
+	return &visibility
 }

@@ -1,28 +1,23 @@
 package cmd
 
 import (
-	"github.com/knqyf263/pet/config"
-	"github.com/knqyf263/pet/path"
+	"context"
+
 	petSync "github.com/knqyf263/pet/sync"
 	"github.com/spf13/cobra"
 )
 
-// syncCmd represents the sync command
-var syncCmd = &cobra.Command{
-	Use:   "sync",
-	Short: "Sync snippets",
-	Long:  `Sync snippets with gist/gitlab`,
-	RunE:  sync,
-}
-
-func sync(cmd *cobra.Command, args []string) (err error) {
-	filePath, err := path.Expand(config.Conf.General.SnippetFile)
-	if err != nil {
-		return err
+func newSyncCmd(o *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "sync",
+		Short: "Sync snippets",
+		Long:  "Sync snippets with gist/gitlab",
+		RunE: func(*cobra.Command, []string) error {
+			client, err := petSync.NewClient(o.config)
+			if err != nil {
+				return err
+			}
+			return petSync.AutoSync(context.Background(), client, o.store())
+		},
 	}
-	return petSync.AutoSync(filePath)
-}
-
-func init() {
-	RootCmd.AddCommand(syncCmd)
 }

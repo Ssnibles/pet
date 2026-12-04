@@ -1,78 +1,64 @@
 package cmd
 
 import (
-	"fmt"
+	"errors"
 	"os"
 
-	"github.com/knqyf263/pet/config"
-	"github.com/knqyf263/pet/path"
-	petSync "github.com/knqyf263/pet/sync"
-	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
-	"gopkg.in/alessio/shellescape.v1"
 )
 
-// editCmd represents the edit command
-var editCmd = &cobra.Command{
-	Use:   "edit",
-	Short: "Edit snippet file",
-	Long:  `Edit snippet file (default: opened by vim)`,
-	RunE:  edit,
+func newEditCmd(o *options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "edit",
+		Short: "Edit snippet file",
+		Long:  "Edit snippet file (default: opened by vim)",
+		RunE: func(*cobra.Command, []string) error {
+			return o.runEdit()
+		},
+	}
+	addQueryFlag(cmd, &o.flags)
+	addTagFilterFlag(cmd, &o.flags)
+	return cmd
 }
 
-func edit(cmd *cobra.Command, args []string) (err error) {
-	flag := config.Flag
-	editor := config.Conf.General.Editor
-	snippetFilePath, err := path.Expand(config.Conf.General.SnippetFile)
+func (o *options) runEdit() error {
+	mainFile, err := o.store().Path()
 	if err != nil {
 		return err
 	}
+	file := mainFile
 
-	var options []string
-	if flag.Query != "" {
-		options = append(options, fmt.Sprintf("--query %s", shellescape.Quote(flag.Query)))
-	}
-
-	// If we have multiple snippet directories, we need to find the right
-	// snippet file to edit - so we need to prompt the user to select a snippet first
-	if len(config.Conf.General.SnippetDirs) > 0 {
-		snippetFilePath, err = selectFile(options, flag.FilterTag)
+	// With snippet directories there are several files to choose from.
+	if len(o.config.General.SnippetDirs) > 0 {
+		file, err = o.picker().file(o.pickerOptions())
 		if err != nil {
 			return err
 		}
-	}
-	if snippetFilePath == "" {
-		return errors.New("No snippet file selected")
+		if file == "" {
+			return errors.New("no snippet file selected")
+		}
 	}
 
-	// only sync if content has changed
-	contentBefore := fileContent(snippetFilePath)
-	err = editFile(editor, snippetFilePath, 0)
+	before, err := os.Stat(file)
 	if err != nil {
 		return err
 	}
-	contentAfter := fileContent(snippetFilePath)
-	if contentBefore == contentAfter {
+
+	if err := o.runner().edit(o.config.General.Editor, file, 0); err != nil {
+		return err
+	}
+
+	after, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+	if before.ModTime().Equal(after.ModTime()) && before.Size() == after.Size() {
 		return nil
 	}
 
-	// sync snippet file
-	if config.Conf.Gist.AutoSync {
-		return petSync.AutoSync(snippetFilePath)
+	// Snippet directories are not synced, by design.
+	if file != mainFile {
+		return nil
 	}
-
-	return nil
-}
-
-func fileContent(filePath string) string {
-	data, _ := os.ReadFile(filePath)
-	return string(data)
-}
-
-func init() {
-	RootCmd.AddCommand(editCmd)
-	editCmd.Flags().StringVarP(&config.Flag.Query, "query", "q", "",
-		`Initial value for query`)
-	editCmd.Flags().StringVarP(&config.Flag.FilterTag, "tag", "t", "",
-		`Filter tag`)
+	return o.autoSync()
 }

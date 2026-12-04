@@ -3,284 +3,164 @@ package dialog
 import (
 	"testing"
 
-	"github.com/go-test/deep"
+	"github.com/stretchr/testify/assert"
 )
 
-func TestSearchForParams(t *testing.T) {
-	command := "<a=1> <b> hello"
-
-	want := [][2]string{
-		{"a", "1"},
-		{"b", ""},
+func TestParseParams(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		want    []Parameter
+	}{
+		{
+			name:    "default and bare",
+			command: "<a=1> <b> hello",
+			want:    []Parameter{{"a", "1"}, {"b", ""}},
+		},
+		{
+			name:    "no params",
+			command: "no params",
+			want:    nil,
+		},
+		{
+			name:    "several params",
+			command: "<a=1> <b> <c=3>",
+			want:    []Parameter{{"a", "1"}, {"b", ""}, {"c", "3"}},
+		},
+		{
+			name:    "empty command",
+			command: "",
+			want:    nil,
+		},
+		{
+			name:    "newline in command",
+			command: "echo <a>\necho <b=2>",
+			want:    []Parameter{{"a", ""}, {"b", "2"}},
+		},
+		{
+			name:    "value with spaces",
+			command: `<a="hello world">`,
+			want:    []Parameter{{"a", `"hello world"`}},
+		},
+		{
+			name:    "unclosed placeholder is ignored",
+			command: "<a=1 hello",
+			want:    nil,
+		},
+		{
+			name:    "nested brackets",
+			command: "<a=1<b>hello",
+			want:    []Parameter{{"b", ""}},
+		},
+		{
+			name:    "heredoc",
+			command: "cat <<EOF > <file=path/to/file>\nEOF",
+			want:    []Parameter{{"file", "path/to/file"}},
+		},
+		{
+			name:    "same key keeps first position and last default",
+			command: "<a=1> <a=2> <a=3>",
+			want:    []Parameter{{"a", "3"}},
+		},
+		{
+			name:    "same key across lines",
+			command: "<a=1> <a=2> <a=3>\n<b=4>",
+			want:    []Parameter{{"a", "3"}, {"b", "4"}},
+		},
+		{
+			name:    "same key with malformed placeholder",
+			command: "<a=1> <a=2 <a=3>",
+			want:    []Parameter{{"a", "3"}},
+		},
+		{
+			name:    "same key with trailing space",
+			command: "<a=1> <a=2> <a=3 \n<b=4>",
+			want:    []Parameter{{"a", "2"}, {"b", "4"}},
+		},
+		{
+			name:    "unclosed last placeholder",
+			command: "<a=1> <a=2> <a=3>\n<b=4",
+			want:    []Parameter{{"a", "3"}},
+		},
+		{
+			name:    "equals in default",
+			command: `echo "<param=Hello == World!===>"`,
+			want:    []Parameter{{"param", "Hello == World!==="}},
+		},
+		{
+			name:    "alternative defaults",
+			command: `echo "<param=|_Hello_||_Hello world_||_How are you?_|> <second=Hello>, <third>"`,
+			want: []Parameter{
+				{"param", "|_Hello_||_Hello world_||_How are you?_|"},
+				{"second", "Hello"},
+				{"third", ""},
+			},
+		},
 	}
 
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_WithNoParams(t *testing.T) {
-	command := "no params"
-
-	got := SearchForParams(command)
-
-	if got != nil {
-		t.Fatalf("wanted nil, got '%v'", got)
-	}
-}
-
-func TestSearchForParams_WithMultipleParams(t *testing.T) {
-	command := "<a=1> <b> <c=3>"
-
-	want := [][2]string{
-		{"a", "1"},
-		{"b", ""},
-		{"c", "3"},
-	}
-
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_WithEmptyCommand(t *testing.T) {
-	command := ""
-
-	got := SearchForParams(command)
-
-	if got != nil {
-		t.Fatalf("wanted nil, got '%v'", got)
-	}
-}
-
-func TestSearchForParams_WithNewline(t *testing.T) {
-	command := "<a=1> <b> hello\n<c=3>"
-
-	want := [][2]string{
-		{"a", "1"},
-		{"b", ""},
-		{"c", "3"},
-	}
-
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_ValueWithSpaces(t *testing.T) {
-	command := "example_function --flag=<param=Lots of Bananas>"
-
-	want := [][2]string{
-		{"param", "Lots of Bananas"},
-	}
-
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_InvalidParamFormat(t *testing.T) {
-	command := "<a=1 <b> hello"
-	want := [][2]string{
-		{"b", ""},
-	}
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_InvalidParamFormatWithoutSpaces(t *testing.T) {
-	command := "<a=1<b>hello"
-	want := [][2]string{
-		{"b", ""},
-	}
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ParseParams(tt.command))
+		})
 	}
 }
 
-func TestSearchForParams_ConfusingBrackets(t *testing.T) {
-	command := "cat <<EOF > <file=path/to/file>\nEOF"
-	want := [][2]string{
-		{"file", "path/to/file"},
+func TestFill(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		params  []Parameter
+		want    string
+	}{
+		{
+			name:    "repeated parameter",
+			command: "<a=1> <a> <b> hello",
+			params:  []Parameter{{"a", "test"}, {"b", "case"}},
+			want:    "test test case hello",
+		},
+		{
+			name:    "two parameters on one path",
+			command: `curl -X POST "<host=http://localhost:9200>/<index>"`,
+			params:  []Parameter{{"host", "localhost:9200"}, {"index", "test"}},
+			want:    `curl -X POST "localhost:9200/test"`,
+		},
+		{
+			name:    "parameter used twice",
+			command: "something <host=http://localhost:9200>/<test>/x/<host>",
+			params:  []Parameter{{"host", "localhost:9200"}, {"test", "case"}},
+			want:    "something localhost:9200/case/x/localhost:9200",
+		},
+		{
+			name:    "equals in default",
+			command: `echo "<param=Hello == World!===>"`,
+			params:  []Parameter{{"param", "something == something"}},
+			want:    `echo "something == something"`,
+		},
+		{
+			name:    "no placeholders",
+			command: "echo hello",
+			params:  nil,
+			want:    "echo hello",
+		},
+		{
+			name:    "missing value becomes empty",
+			command: "echo <a>",
+			params:  nil,
+			want:    "echo ",
+		},
 	}
-	got := SearchForParams(command)
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
 
-func TestSearchForParams_MultipleParamsSameKey(t *testing.T) {
-	command := "<a=1> <a=2> <a=3>"
-	want := [][2]string{
-		{"a", "3"},
-	}
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_MultipleParamsSameKeyDifferentValues(t *testing.T) {
-	command := "<a=1> <a=2> <a=3>"
-	want := [][2]string{
-		{"a", "3"},
-	}
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_MultipleParamsSameKeyDifferentValues_MultipleLines(t *testing.T) {
-	command := "<a=1> <a=2> <a=3>\n<b=4>"
-	want := [][2]string{
-		{"a", "3"},
-		{"b", "4"},
-	}
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_MultipleParamsSameKeyDifferentValues_InvalidFormat(t *testing.T) {
-	command := "<a=1> <a=2 <a=3>"
-	want := [][2]string{
-		{"a", "3"},
-	}
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, Fill(tt.command, tt.params))
+		})
 	}
 }
 
-func TestSearchForParams_MultipleParamsSameKeyDifferentValues_InvalidFormat_MultipleLines(t *testing.T) {
-	command := "<a=1> <a=2> <a=3 \n<b=4>"
-	want := [][2]string{
-		{"a", "2"},
-		{"b", "4"},
-	}
+func TestOptions(t *testing.T) {
+	assert.Nil(t, Options("plain"))
+	assert.Nil(t, Options(""))
 
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_MultipleParamsSameKeyDifferentValues_InvalidFormat_MultipleLines2(t *testing.T) {
-	command := "<a=1> <a=2> <a=3>\n<b=4"
-	want := [][2]string{
-		{"a", "3"},
-	}
-
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_EqualsInDefaultValueIgnored(t *testing.T) {
-	command := "echo \"<param=Hello == World!===>\""
-	want := [][2]string{
-		{"param", "Hello == World!==="},
-	}
-
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestSearchForParams_MultipleDefaultValuesDoNotBreakFunction(t *testing.T) {
-	command := "echo \"<param=|_Hello_||_Hello world_||_How are you?_|> <second=Hello>, <third>\""
-	want := [][2]string{
-		{"param", "|_Hello_||_Hello world_||_How are you?_|"},
-		{"second", "Hello"},
-		{"third", ""},
-	}
-
-	got := SearchForParams(command)
-
-	if diff := deep.Equal(want, got); diff != nil {
-		t.Fatal(diff)
-	}
-}
-
-func TestInsertParams(t *testing.T) {
-	command := "<a=1> <a> <b> hello"
-
-	params := map[string]string{
-		"a": "test",
-		"b": "case",
-	}
-
-	got := insertParams(command, params)
-	want := "test test case hello"
-	if want != got {
-		t.Fatalf("wanted '%s', got '%s'", want, got)
-	}
-}
-
-func TestInsertParams_unique_parameters(t *testing.T) {
-	command := "curl -X POST \"<host=http://localhost:9200>/<index>\" -H 'Content-Type: application/json'"
-
-	params := map[string]string{
-		"host":  "localhost:9200",
-		"index": "test",
-	}
-
-	got := insertParams(command, params)
-	want := "curl -X POST \"localhost:9200/test\" -H 'Content-Type: application/json'"
-	if got != want {
-		t.Fatalf("got %s, want %s", got, want)
-	}
-}
-
-func TestInsertParams_complex(t *testing.T) {
-	command := "something <host=http://localhost:9200>/<test>/_delete_by_query/<host>"
-
-	params := map[string]string{
-		"host": "localhost:9200",
-		"test": "case",
-	}
-
-	got := insertParams(command, params)
-	want := "something localhost:9200/case/_delete_by_query/localhost:9200"
-	if got != want {
-		t.Fatalf("got %s, want %s", got, want)
-	}
-}
-
-func TestInsertParams_EqualsInDefaultValueIgnored(t *testing.T) {
-	command := "echo \"<param=Hello == World!===>\""
-
-	params := map[string]string{
-		"param": "something == something",
-	}
-
-	got := insertParams(command, params)
-	want := "echo \"something == something\""
-	if got != want {
-		t.Fatalf("got %s, want %s", got, want)
-	}
+	got := Options("|_Hello_||_Hello world_||_How are you?_|")
+	assert.Equal(t, []string{"Hello", "Hello world", "How are you?"}, got)
 }

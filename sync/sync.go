@@ -1,92 +1,110 @@
 package sync
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 
 	"github.com/knqyf263/pet/config"
-	"github.com/knqyf263/pet/path"
 	"github.com/knqyf263/pet/snippet"
-	"github.com/pkg/errors"
 )
 
-// Client manages communication with the remote Snippet repository
+// Client talks to the remote snippet store.
 type Client interface {
-	GetSnippet() (*Snippet, error)
-	UploadSnippet(string) error
+	GetSnippet(ctx context.Context) (*Remote, error)
+	UploadSnippet(ctx context.Context, content string) error
 }
 
-// Snippet is the remote snippet
-type Snippet struct {
+// Remote is the snippet as it is stored remotely.
+type Remote struct {
 	Content   string
 	UpdatedAt time.Time
 }
 
-func mainStore() snippet.Store {
-	return snippet.Store{File: config.Conf.General.SnippetFile}
+// ErrNoToken is returned when no access token is configured.
+var ErrNoToken = errors.New("access token is empty")
+
+// NewClient returns the client for the configured backend.
+func NewClient(cfg *config.Config) (Client, error) {
+	switch cfg.General.Backend {
+	case "gitlab":
+		return NewGitLabClient(GitLabOptions{
+			Token:      firstNonEmpty(cfg.GitLab.AccessToken, os.Getenv(GitLabTokenEnv)),
+			FileName:   cfg.GitLab.FileName,
+			ID:         cfg.GitLab.ID,
+			BaseURL:    cfg.GitLab.Url,
+			Visibility: cfg.GitLab.Visibility,
+			SkipSSL:    cfg.GitLab.SkipSSL,
+			TokenEnv:   GitLabTokenEnv,
+		})
+	case "ghe":
+		return NewGHEGistClient(GistOptions{
+			Token:     firstNonEmpty(cfg.GHEGist.AccessToken, os.Getenv(GHEGistTokenEnv)),
+			FileName:  cfg.GHEGist.FileName,
+			GistID:    cfg.GHEGist.GistID,
+			Public:    cfg.GHEGist.Public,
+			BaseURL:   cfg.GHEGist.BaseUrl,
+			UploadURL: cfg.GHEGist.UploadUrl,
+			TokenEnv:  GHEGistTokenEnv,
+		})
+	default:
+		return NewGistClient(GistOptions{
+			Token:    firstNonEmpty(cfg.Gist.AccessToken, os.Getenv(GistTokenEnv)),
+			FileName: cfg.Gist.FileName,
+			GistID:   cfg.Gist.GistID,
+			Public:   cfg.Gist.Public,
+			TokenEnv: GistTokenEnv,
+		})
+	}
 }
 
-// AutoSync syncs snippets automatically
-func AutoSync(filePath string) error {
-	client, err := NewSyncClient()
-	if err != nil {
-		return errors.Wrap(err, "Failed to initialize API client")
-	}
-
-	snippet, err := client.GetSnippet()
+// AutoSync makes the local snippet file and the remote copy agree. The file
+// that changed most recently wins.
+func AutoSync(ctx context.Context, client Client, store snippet.Store) error {
+	remote, err := client.GetSnippet(ctx)
 	if err != nil {
 		return err
 	}
 
-	fi, err := os.Stat(filePath)
-	if os.IsNotExist(err) || fi.Size() == 0 {
-		return download(snippet.Content)
-	} else if err != nil {
-		return errors.Wrap(err, "Failed to get a FileInfo")
+	file, err := store.Path()
+	if err != nil {
+		return err
 	}
 
-	local := fi.ModTime().UTC()
-	remote := snippet.UpdatedAt.UTC()
+	fi, err := os.Stat(file)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return download(store, remote.Content)
+		}
+		return fmt.Errorf("stat snippet file: %w", err)
+	}
+
+	if fi.Size() == 0 {
+		return download(store, remote.Content)
+	}
+
+	local := fi.ModTime().UTC().Truncate(time.Second)
+	remoteTime := remote.UpdatedAt.UTC().Truncate(time.Second)
 
 	switch {
-	case local.After(remote):
-		return upload(client)
-	case remote.After(local):
-		return download(snippet.Content)
+	case local.After(remoteTime):
+		return upload(ctx, client, store)
+	case remoteTime.After(local):
+		return download(store, remote.Content)
 	default:
 		return nil
 	}
 }
 
-// NewSyncClient returns Client
-func NewSyncClient() (Client, error) {
-	if config.Conf.General.Backend == "gitlab" {
-		client, err := NewGitLabClient()
-		if err != nil {
-			return nil, errors.Wrap(err, "Failed to initialize GitLab client")
-		}
-		return client, nil
-	} else if config.Conf.General.Backend == "ghe" {
-		client, err := NewGHEGistClient()
-		if err != nil {
-			return nil, errors.Wrap(err, "Failed to initialize GHE client")
-		}
-		return client, nil
-	}
-	client, err := NewGistClient()
+// upload sends the main snippet file to the remote store. Snippet directories
+// are not synced.
+func upload(ctx context.Context, client Client, store snippet.Store) error {
+	snippets, err := store.Load(false)
 	if err != nil {
-		return nil, errors.Wrap(err, "Failed to initialize Gist client")
-	}
-	return client, nil
-}
-
-// upload uploads snippets from the main snippet file
-// to the remote repository - directories are ignored
-func upload(client Client) (err error) {
-	snippets, err := mainStore().Load(false)
-	if err != nil {
-		return errors.Wrap(err, "Failed to load the local snippets")
+		return fmt.Errorf("load local snippets: %w", err)
 	}
 
 	body, err := snippets.TOML()
@@ -94,42 +112,46 @@ func upload(client Client) (err error) {
 		return err
 	}
 
-	if err = client.UploadSnippet(body); err != nil {
-		return errors.Wrap(err, "Failed to upload snippet")
+	if err := client.UploadSnippet(ctx, body); err != nil {
+		return err
 	}
 
 	fmt.Println("Upload success")
 	return nil
 }
 
-// download downloads snippets from the remote repository
-// and saves them to the main snippet file - directories ignored
-func download(content string) error {
-	snippets, err := mainStore().Load(false)
+// download writes the remote content to the main snippet file.
+func download(store snippet.Store, content string) error {
+	if content == "" {
+		return errors.New("remote snippet is empty")
+	}
+
+	file, err := store.Path()
 	if err != nil {
 		return err
 	}
-
-	body, err := snippets.TOML()
-	if err != nil {
-		return err
-	}
-
-	if content == body {
-		// no need to download
+	current, err := os.ReadFile(file)
+	if err == nil && string(current) == content {
 		fmt.Println("Already up-to-date")
 		return nil
 	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read snippet file: %w", err)
+	}
 
-	fmt.Println("Download success")
-	absPath, err := path.Expand(config.Conf.General.SnippetFile)
-	if err != nil {
+	if err := store.Write([]byte(content)); err != nil {
 		return err
 	}
 
-	return os.WriteFile(
-		absPath,
-		[]byte(content),
-		os.ModePerm,
-	)
+	fmt.Println("Download success")
+	return nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

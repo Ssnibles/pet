@@ -1,28 +1,16 @@
 package cmd
 
 import (
-	"github.com/knqyf263/pet/config"
-	"github.com/knqyf263/pet/path"
 	"github.com/spf13/cobra"
 )
 
-// configureCmd represents the configure command
-var configureCmd = &cobra.Command{
-	Use:   "configure",
-	Short: "Edit config file",
-	Long:  `Edit config file (default: opened by vim)`,
-	RunE:  configure,
-}
-
-func configure(cmd *cobra.Command, args []string) (err error) {
-	editor := config.Conf.General.Editor
-	configFilePath, err := path.Expand(configFile)
-	if err != nil {
-		return err
+func newConfigureCmd(o *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "configure",
+		Short: "Edit config file",
+		Long:  "Edit config file (default: opened by vim)",
+		RunE: func(*cobra.Command, []string) error {
+			return o.runner().edit(o.config.General.Editor, o.configFile, 0)
+		},
 	}
-	return editFile(editor, configFilePath, 0)
-}
-
-func init() {
-	RootCmd.AddCommand(configureCmd)
 }

@@ -5,297 +5,235 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/chzyer/readline"
 	"github.com/fatih/color"
-	"github.com/knqyf263/pet/config"
 	"github.com/knqyf263/pet/path"
 	"github.com/knqyf263/pet/snippet"
-	petSync "github.com/knqyf263/pet/sync"
 	"github.com/spf13/cobra"
 )
 
-// newCmd represents the new command
-var newCmd = &cobra.Command{
-	Use:   "new COMMAND",
-	Short: "Create a new snippet",
-	Long:  `Create a new snippet (default: $HOME/.config/pet/snippet.toml)`,
-	RunE:  new,
-}
+// errCanceled is returned when the user aborts a prompt.
+var errCanceled = errors.New("canceled")
 
-func CanceledError() error {
-	return errors.New("canceled")
-}
-
-func scan(prompt string, out io.Writer, in io.ReadCloser, allowEmpty bool) (string, error) {
-	f, err := os.CreateTemp("", "pet-")
-	if err != nil {
-		return "", err
+func newNewCmd(o *options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "new COMMAND",
+		Short: "Create a new snippet",
+		Long:  "Create a new snippet (default: $HOME/.config/pet/snippet.toml)",
+		RunE: func(_ *cobra.Command, args []string) error {
+			err := o.createSnippet(os.Stdin, os.Stdout, args)
+			if errors.Is(err, errCanceled) {
+				return nil
+			}
+			return err
+		},
 	}
+	cmd.Flags().BoolVarP(&o.flags.askTags, "tag", "t", false,
+		"display the tag prompt (delimiter: space)")
+	cmd.Flags().BoolVarP(&o.flags.multiLine, "multiline", "m", false,
+		"enter a multiline snippet (press enter twice on an empty line to finish)")
+	cmd.Flags().BoolVarP(&o.flags.useEditor, "editor", "e", false,
+		"create the snippet in the editor")
+	return cmd
+}
 
-	defer os.Remove(f.Name()) // clean up temp file
-	tempFile := f.Name()
+// prompter reads answers from the terminal. One instance is reused for all
+// questions so that the input is buffered once.
+type prompter struct {
+	line *readline.Instance
+}
 
-	l, err := readline.NewEx(&readline.Config{
-		Stdout:            out,
+func newPrompter(out io.Writer, in io.ReadCloser) (*prompter, error) {
+	line, err := readline.NewEx(&readline.Config{
 		Stdin:             in,
-		Prompt:            prompt,
-		HistoryFile:       tempFile,
+		Stdout:            out,
 		InterruptPrompt:   "^C",
 		EOFPrompt:         "exit",
 		HistorySearchFold: true,
 	})
-
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer l.Close()
-
-	for {
-		line, err := l.Readline()
-		if err == readline.ErrInterrupt {
-			if len(line) == 0 {
-				break
-			} else {
-				continue
-			}
-		} else if err == io.EOF {
-			break
-		}
-
-		// If empty string, just ignore tags
-		line = strings.TrimSpace(line)
-		if line == "" && !allowEmpty {
-			continue
-		} else if line == "" {
-			return "", nil
-		}
-		return line, nil
-	}
-	return "", CanceledError()
+	return &prompter{line: line}, nil
 }
 
-// States of scanMultiLine state machine
+func (p *prompter) Close() error {
+	return p.line.Close()
+}
+
+// ask reads one line. An empty answer is asked again unless allowEmpty is set,
+// in which case it ends the question.
+func (p *prompter) ask(message string, allowEmpty bool) (string, error) {
+	p.line.SetPrompt(message)
+
+	for {
+		text, err := p.line.Readline()
+		if errors.Is(err, readline.ErrInterrupt) {
+			if text == "" {
+				return "", errCanceled
+			}
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			return "", errCanceled
+		}
+
+		text = strings.TrimSpace(text)
+		if text == "" && !allowEmpty {
+			continue
+		}
+		return text, nil
+	}
+}
+
+// The multiline prompt ends when the user enters two blank lines in a row.
 const (
-	start = iota
-	lastLineNotEmpty
-	lastLineEmpty
+	readingFirstLine = iota
+	readingLines
+	readingTerminator
 )
 
-func scanMultiLine(prompt string, secondMessage string, out io.Writer, in io.ReadCloser) (string, error) {
-	tempFile := "/tmp/pet.tmp"
-	if runtime.GOOS == "windows" {
-		tempDir := os.Getenv("TEMP")
-		tempFile = filepath.Join(tempDir, "pet.tmp")
-	}
+func (p *prompter) askMultiline(message, continuation string) (string, error) {
+	p.line.SetPrompt(message)
 
-	l, err := readline.NewEx(&readline.Config{
-		Stdout:            out,
-		Stdin:             in,
-		Prompt:            prompt,
-		HistoryFile:       tempFile,
-		InterruptPrompt:   "^C",
-		EOFPrompt:         "exit",
-		VimMode:           false,
-		HistorySearchFold: true,
-	})
-	if err != nil {
-		return "", err
-	}
-	defer l.Close()
+	var command strings.Builder
+	state := readingFirstLine
 
-	state := start
-	multiline := ""
 	for {
-		line, err := l.Readline()
-		if err == readline.ErrInterrupt {
-			if len(line) == 0 {
-				break
-			} else {
-				continue
+		text, err := p.line.Readline()
+		if errors.Is(err, readline.ErrInterrupt) {
+			if text == "" {
+				return "", errCanceled
 			}
-		} else if err == io.EOF {
-			break
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			return "", errCanceled
 		}
 
 		switch state {
-		case start:
-			if line == "" {
+		case readingFirstLine:
+			if text == "" {
 				continue
 			}
-			multiline += line
-			state = lastLineNotEmpty
-			l.SetPrompt(secondMessage)
-		case lastLineNotEmpty:
-			if line == "" {
-				state = lastLineEmpty
+			command.WriteString(text)
+			state = readingLines
+			p.line.SetPrompt(continuation)
+		case readingLines:
+			if text == "" {
+				state = readingTerminator
 				continue
 			}
-			multiline += "\n" + line
-		case lastLineEmpty:
-			if line == "" {
-				return multiline, nil
+			command.WriteString("\n" + text)
+		case readingTerminator:
+			if text == "" {
+				return command.String(), nil
 			}
-			multiline += "\n" + line
-			state = lastLineNotEmpty
+			command.WriteString("\n" + text)
+			state = readingLines
 		}
 	}
-	return "", errors.New("canceled")
 }
 
-// createAndEditSnippet creates and saves a given snippet to the main snippet file
-// then opens the configured editor to edit the snippet file at startLine.
-func createAndEditSnippet(newSnippet snippet.SnippetInfo, snippets *snippet.Snippets, startLine int) error {
-	snippets.Snippets = append(snippets.Snippets, newSnippet)
-	if err := snippets.Save(config.Conf.General.SnippetFile); err != nil {
-		return err
-	}
-
-	// Open snippet for editing
-	snippetFile := config.Conf.General.SnippetFile
-	snippetFilePath, err := path.Expand(snippetFile)
+// createSnippet prompts for a snippet and appends it to the main snippet file.
+func (o *options) createSnippet(in io.ReadCloser, out io.Writer, args []string) error {
+	list, err := o.store().Load(false)
 	if err != nil {
 		return err
 	}
 
-	editor := config.Conf.General.Editor
-	err = editFile(editor, snippetFilePath, startLine)
+	prompts, err := newPrompter(out, in)
 	if err != nil {
 		return err
 	}
+	defer prompts.Close()
 
-	if config.Conf.Gist.AutoSync {
-		return petSync.AutoSync(snippetFilePath)
-	}
-
-	return nil
-}
-
-func countSnippetLines() int {
-	// Count lines in snippet file
-	snippetFilePath, err := path.Expand(config.Conf.General.SnippetFile)
-	if err != nil {
-		panic(fmt.Sprintf("Error getting snippet file path: %v", err.Error()))
-	}
-
-	f, err := os.Open(snippetFilePath)
-	if err != nil {
-		panic("Snippet file must be specified - could not read snippet file.")
-	}
-
-	lineCount, err := CountLines(f)
-	if err != nil {
-		panic("Error counting lines in snippet file")
-	}
-
-	return lineCount
-}
-
-// new creates a new snippet and saves it to the main snippet file
-// then syncs the snippet file if configured to do so.
-func new(cmd *cobra.Command, args []string) (err error) {
-	return _new(os.Stdin, os.Stdout, args)
-}
-
-func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
-	var filename string = ""
-	var command string
-	var description string
-	var tags []string
-
-	// Load snippets from the main file only
-	snippets, err := snippetStore().Load(false)
-	if err != nil {
-		return err
-	}
-
-	lineCount := countSnippetLines()
+	var newSnippet snippet.SnippetInfo
 
 	if len(args) > 0 {
-		command = strings.Join(args, " ")
-		fmt.Fprintf(color.Output, "%s %s\n", color.HiYellowString("Command>"), command)
+		newSnippet.Command = strings.Join(args, " ")
+		fmt.Fprintf(out, "%s %s\n", color.HiYellowString("Command>"), newSnippet.Command)
 	} else {
-		if config.Flag.UseMultiLine {
-			command, err = scanMultiLine(
-				color.YellowString("Command> "),
-				color.YellowString(".......> "),
-				out, in,
-			)
-		} else if config.Flag.UseEditor {
-			// Create and save empty snippet
-			newSnippet := snippet.SnippetInfo{
-				Description: description,
-				Command:     command,
-				Tag:         tags,
-			}
-
-			return createAndEditSnippet(newSnippet, snippets, lineCount+3)
-		} else {
-			command, err = scan(color.HiYellowString("Command> "), out, in, false)
+		switch {
+		case o.flags.multiLine:
+			newSnippet.Command, err = prompts.askMultiline(
+				color.YellowString("Command> "), color.YellowString(".......> "))
+		case o.flags.useEditor:
+			return o.createInEditor(list)
+		default:
+			newSnippet.Command, err = prompts.ask(color.HiYellowString("Command> "), false)
 		}
-
 		if err != nil {
 			return err
 		}
 	}
-	description, err = scan(color.HiGreenString("Description> "), out, in, false)
+
+	newSnippet.Description, err = prompts.ask(color.HiGreenString("Description> "), false)
 	if err != nil {
 		return err
 	}
 
-	if config.Flag.Tag {
-		var t string
-		if t, err = scan(color.HiCyanString("Tag> "), out, in, true); err != nil {
-			return err
-		}
-
-		if t != "" {
-			tags = strings.Fields(t)
-		}
-	}
-
-	for _, s := range snippets.Snippets {
-		if s.Description == description {
-			return fmt.Errorf("snippet [%s] already exists", description)
-		}
-	}
-
-	if config.Conf.General.SnippetFile != "" {
-		filename = config.Conf.General.SnippetFile
-	}
-
-	newSnippet := snippet.SnippetInfo{
-		Filename:    filename,
-		Description: description,
-		Command:     command,
-		Tag:         tags,
-	}
-
-	snippets.Snippets = append(snippets.Snippets, newSnippet)
-	if err = snippets.Save(config.Conf.General.SnippetFile); err != nil {
-		return err
-	}
-
-	if config.Conf.Gist.AutoSync {
-		filePath, err := path.Expand(filename)
+	if o.flags.askTags {
+		tags, err := prompts.ask(color.HiCyanString("Tag> "), true)
 		if err != nil {
 			return err
 		}
-		return petSync.AutoSync(filePath)
+		newSnippet.Tag = strings.Fields(tags)
 	}
 
-	return nil
+	if existing, ok := list.FindByDescription(newSnippet.Description); ok {
+		return fmt.Errorf("a snippet with the description %q already exists", existing.Description)
+	}
+
+	newSnippet.Filename = o.config.General.SnippetFile
+	list.Snippets = append(list.Snippets, newSnippet)
+	if err := list.Save(o.config.General.SnippetFile); err != nil {
+		return err
+	}
+
+	return o.autoSync()
 }
 
-func init() {
-	RootCmd.AddCommand(newCmd)
-	newCmd.Flags().BoolVarP(&config.Flag.Tag, "tag", "t", false,
-		`Display tag prompt (delimiter: space)`)
-	newCmd.Flags().BoolVarP(&config.Flag.UseMultiLine, "multiline", "m", false,
-		`Can enter multiline snippet (Double \n to quit)`)
-	newCmd.Flags().BoolVarP(&config.Flag.UseEditor, "editor", "e", false,
-		`Use editor to create snippet`)
+// createInEditor appends an empty snippet and opens the snippet file at that
+// block so the user can fill it in.
+func (o *options) createInEditor(list *snippet.Snippets) error {
+	list.Snippets = append(list.Snippets, snippet.SnippetInfo{
+		Filename: o.config.General.SnippetFile,
+	})
+	if err := list.Save(o.config.General.SnippetFile); err != nil {
+		return err
+	}
+
+	file, err := path.Expand(o.config.General.SnippetFile)
+	if err != nil {
+		return err
+	}
+
+	line, err := lastSnippetLine(file)
+	if err != nil {
+		return err
+	}
+
+	if err := o.runner().edit(o.config.General.Editor, file, line); err != nil {
+		return err
+	}
+	return o.autoSync()
+}
+
+// lastSnippetLine returns the line number of the last [[Snippets]] header.
+func lastSnippetLine(file string) (int, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return 0, fmt.Errorf("read snippet file: %w", err)
+	}
+
+	line := 0
+	for i, text := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(text) == "[[Snippets]]" {
+			line = i + 1
+		}
+	}
+	return line, nil
 }

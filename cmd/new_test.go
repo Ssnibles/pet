@@ -7,251 +7,203 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/knqyf263/pet/config"
 	"github.com/knqyf263/pet/snippet"
-	"github.com/pelletier/go-toml"
+	petSync "github.com/knqyf263/pet/sync"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// MockReadCloser is a mock implementation of io.ReadCloser
-type MockReadCloser struct {
-	*strings.Reader
-}
-
-// Close does nothing for this mock implementation
-func (m *MockReadCloser) Close() error {
-	return nil
-}
-
-func TestScan(t *testing.T) {
-	message := "Enter something: "
-
-	input := "test\n" // Simulated user input
-	want := "test"    // Expected output
-	expectedError := error(nil)
-
-	// Create a buffer for output
-	var outputBuffer bytes.Buffer
-	// Create a mock ReadCloser for input
-	inputReader := &MockReadCloser{strings.NewReader(input)}
-
-	result, err := scan(message, &outputBuffer, inputReader, false)
-
-	// Check if the input was printed
-	got := result
-
-	// Check if the result matches the expected result
-	if want != got {
-		t.Errorf("Expected result %q, but got %q", want, got)
+func TestPrompt(t *testing.T) {
+	tests := []struct {
+		name       string
+		input      string
+		allowEmpty bool
+		want       string
+		wantErr    bool
+	}{
+		{name: "plain input", input: "test\n", want: "test"},
+		{name: "trims spaces", input: "  test  \n", want: "test"},
+		{name: "empty input is skipped", input: "\nanswer\n", want: "answer"},
+		{name: "empty allowed", input: "\n", allowEmpty: true, want: ""},
+		{name: "eof cancels", input: "", wantErr: true},
 	}
 
-	// Check if the error matches the expected error
-	if err != expectedError {
-		t.Errorf("Expected error %v, but got %v", expectedError, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			p, err := newPrompter(&out, mockInput(tt.input))
+			require.NoError(t, err)
+			defer p.Close()
+
+			got, err := p.ask("Enter: ", tt.allowEmpty)
+			if tt.wantErr {
+				assert.ErrorIs(t, err, errCanceled)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 
-func TestScan_EmptyStringWithAllowEmpty(t *testing.T) {
-	message := "Enter something: "
+func TestPromptMultilineEndsOnTwoEmptyLines(t *testing.T) {
+	var out bytes.Buffer
+	p, err := newPrompter(&out, mockInput("test\nnewline here\nand another;\n\n\n"))
+	require.NoError(t, err)
+	defer p.Close()
 
-	input := "\n"               // Simulated user input
-	want := ""                  // Expected output
-	expectedError := error(nil) // Should not error
-
-	// Create a buffer for output
-	var outputBuffer bytes.Buffer
-	// Create a mock ReadCloser for input
-	inputReader := &MockReadCloser{strings.NewReader(input)}
-
-	result, err := scan(message, &outputBuffer, inputReader, true)
-
-	// Check if the input was printed
-	got := result
-
-	// Check if the result is empty
-	if want != got {
-		t.Errorf("Expected result %q, but got %q", want, got)
-	}
-
-	// Check if the error matches the expected error
-	if err != expectedError {
-		t.Errorf("Expected error %v, but got %v", expectedError, err)
-	}
+	got, err := p.askMultiline("Command: ", "more: ")
+	require.NoError(t, err)
+	assert.Equal(t, "test\nnewline here\nand another;", got)
 }
 
-func TestScan_EmptyStringWithoutAllowEmpty(t *testing.T) {
-	message := "Enter something: "
+func TestPromptMultilineSkipsLeadingEmptyLines(t *testing.T) {
+	var out bytes.Buffer
+	p, err := newPrompter(&out, mockInput("\n\nfirst\n\n\n"))
+	require.NoError(t, err)
+	defer p.Close()
 
-	input := "\n" // Simulated user input
-	want := ""    // Expected output
-	expectedError := CanceledError()
-
-	// Create a buffer for output
-	var outputBuffer bytes.Buffer
-	// Create a mock ReadCloser for input
-	inputReader := &MockReadCloser{strings.NewReader(input)}
-
-	result, err := scan(message, &outputBuffer, inputReader, false)
-
-	// Check if the input was printed
-	got := result
-	// Check if the result matches the expected result
-	if want != got {
-		t.Errorf("Expected result %q, but got %q", want, got)
-	}
-
-	// Check if the error matches the expected error
-	if err.Error() != expectedError.Error() {
-		t.Errorf("Expected error %v, but got %v", expectedError, err)
-	}
+	got, err := p.askMultiline("Command: ", "more: ")
+	require.NoError(t, err)
+	assert.Equal(t, "first", got)
 }
 
-func TestScanMultiLine_ExitsOnTwoEmptyLines(t *testing.T) {
-	prompt := "Enter something: "
-	secondPrompt := "whatever"
+func TestCreateSnippetFromArguments(t *testing.T) {
+	o := testOptions(t, "cat")
 
-	input := "test\nnewline here\nand another;\n\n\n" // Simulated user input
-	want := "test\nnewline here\nand another;"        // Expected output
-	expectedError := error(nil)
+	var out bytes.Buffer
+	err := o.createSnippet(mockInput("a description\n"), &out, []string{"echo", "hello"})
+	require.NoError(t, err)
 
-	// Create a buffer for output
-	var outputBuffer bytes.Buffer
-	// Create a mock ReadCloser for input
-	inputReader := &MockReadCloser{strings.NewReader(input)}
+	assert.Contains(t, out.String(), "Command> echo hello")
 
-	result, err := scanMultiLine(prompt, secondPrompt, &outputBuffer, inputReader)
-
-	// Check if the input was printed
-	got := result
-
-	// Check if the result matches the expected result
-	if want != got {
-		t.Errorf("Expected result %q, but got %q", want, got)
-	}
-
-	// Check if the error matches the expected error
-	if err != expectedError {
-		t.Errorf("Expected error %v, but got %v", expectedError, err)
-	}
+	list := readSnippets(t, o.config.General.SnippetFile)
+	require.Len(t, list.Snippets, 1)
+	assert.Equal(t, "echo hello", list.Snippets[0].Command)
+	assert.Equal(t, "a description", list.Snippets[0].Description)
+	assert.Equal(t, o.config.General.SnippetFile, list.Snippets[0].Filename)
 }
 
-func TestNew_SnippetCreationWithSnippetDirectory(t *testing.T) {
-	// Setup temporary directory for config
-	tempDir, _ := os.MkdirTemp("", "testdata")
-	tempSnippetFile := filepath.Join(tempDir, "snippet.toml")
-	tempSnippetDir1 := filepath.Join(tempDir, "snippets1")
-	tempSnippetDir2 := filepath.Join(tempDir, "snippets2")
+func TestCreateSnippetPromptsForEverything(t *testing.T) {
+	o := testOptions(t, "cat")
+	o.flags.askTags = true
 
-	// Clean up temp dirs, needed for windows
-	// https://github.com/golang/go/issues/51442
-	defer os.RemoveAll(tempDir)
+	var out bytes.Buffer
+	err := o.createSnippet(mockInput("echo hi\na description\none two\n"), &out, nil)
+	require.NoError(t, err)
 
-	// Create snippet directories
-	if err := os.Mkdir(tempSnippetDir1, 0755); err != nil {
-		t.Fatalf("Failed to create temp snippet directory: %v", err)
-	}
-	if err := os.Mkdir(tempSnippetDir2, 0755); err != nil {
-		t.Fatalf("Failed to create temp snippet directory: %v", err)
-	}
-
-	// Create dummy snippets in the main snippet file
-	mainSnippets := snippet.Snippets{
-		Snippets: []snippet.SnippetInfo{
-			{Description: "main snippet 1", Command: "echo main1"},
-			{Description: "main snippet 2", Command: "echo main2"},
-		},
-	}
-	saveSnippetsToFile(t, tempSnippetFile, mainSnippets)
-
-	// Create dummy snippets in the snippet directories
-	dirSnippets1 := snippet.Snippets{
-		Snippets: []snippet.SnippetInfo{
-			{Description: "dir1 snippet 1", Command: "echo dir1-1"},
-		},
-	}
-	dirSnippets2 := snippet.Snippets{
-		Snippets: []snippet.SnippetInfo{
-			{Description: "dir2 snippet 1", Command: "echo dir2-1"},
-		},
-	}
-	saveSnippetsToFile(t, filepath.Join(tempSnippetDir1, "snippets1.toml"), dirSnippets1)
-	saveSnippetsToFile(t, filepath.Join(tempSnippetDir2, "snippets2.toml"), dirSnippets2)
-
-	// Mock configuration
-	config.Conf.General.SnippetFile = tempSnippetFile
-	config.Conf.General.SnippetDirs = []string{tempSnippetDir1, tempSnippetDir2}
-
-	// Simulate creating a new snippet
-	args := []string{"echo new command"}
-
-	// Create a buffer for output
-	var outputBuffer bytes.Buffer
-	// Create a mock ReadCloser for input
-	inputReader := &MockReadCloser{strings.NewReader("test\ntest")}
-
-	err := _new(inputReader, &outputBuffer, args)
-	if err != nil {
-		t.Fatalf("Failed to create new snippet: %v", err)
-	}
-
-	// Load the main snippet file and check:
-	// 1 - if the new snippet is added
-	// 2 - if the number of snippets is correct (to avoid bugs like overwriting with dir snippets)
-	var updatedMainSnippets snippet.Snippets
-	loadSnippetsFromFile(t, tempSnippetFile, &updatedMainSnippets)
-
-	if len(updatedMainSnippets.Snippets) != 3 {
-		t.Fatalf("Expected 3 snippets in main snippet file, got %d", len(updatedMainSnippets.Snippets))
-	}
-
-	newSnippet := updatedMainSnippets.Snippets[2]
-	if newSnippet.Command != "echo new command" {
-		t.Errorf("Expected new command to be 'echo new command', got '%s'", newSnippet.Command)
-	}
-
-	// Ensure the snippet files in the directories remain unchanged
-	var unchangedDirSnippets1, unchangedDirSnippets2 snippet.Snippets
-	loadSnippetsFromFile(t, filepath.Join(tempSnippetDir1, "snippets1.toml"), &unchangedDirSnippets1)
-	loadSnippetsFromFile(t, filepath.Join(tempSnippetDir2, "snippets2.toml"), &unchangedDirSnippets2)
-
-	if !compareSnippets(dirSnippets1, unchangedDirSnippets1) {
-		t.Errorf("Snippets in directory 1 have changed")
-	}
-	if !compareSnippets(dirSnippets2, unchangedDirSnippets2) {
-		t.Errorf("Snippets in directory 2 have changed")
-	}
+	list := readSnippets(t, o.config.General.SnippetFile)
+	require.Len(t, list.Snippets, 1)
+	assert.Equal(t, "echo hi", list.Snippets[0].Command)
+	assert.Equal(t, "a description", list.Snippets[0].Description)
+	assert.Equal(t, []string{"one", "two"}, list.Snippets[0].Tag)
 }
 
-func saveSnippetsToFile(t *testing.T, filename string, snippets snippet.Snippets) {
-	f, err := os.Create(filename)
-	if err != nil {
-		t.Fatalf("Failed to create snippet file: %v", err)
-	}
-	defer f.Close()
+func TestCreateSnippetMultiline(t *testing.T) {
+	o := testOptions(t, "cat")
+	o.flags.multiLine = true
 
-	if err := toml.NewEncoder(f).Encode(snippets); err != nil {
-		t.Fatalf("Failed to encode snippets to file: %v", err)
-	}
+	var out bytes.Buffer
+	err := o.createSnippet(mockInput("echo a\necho b\n\n\na description\n"), &out, nil)
+	require.NoError(t, err)
+
+	list := readSnippets(t, o.config.General.SnippetFile)
+	require.Len(t, list.Snippets, 1)
+	assert.Equal(t, "echo a\necho b", list.Snippets[0].Command)
 }
 
-func loadSnippetsFromFile(t *testing.T, filename string, snippets *snippet.Snippets) {
-	f, err := os.ReadFile(filename)
-	if err != nil {
-		t.Fatalf("Failed to read snippet file: %v", err)
-	}
+func TestCreateSnippetRejectsDuplicateDescription(t *testing.T) {
+	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "taken", Command: "echo old"})
 
-	if err := toml.Unmarshal(f, snippets); err != nil {
-		t.Fatalf("Failed to unmarshal snippets from file: %v", err)
-	}
+	var out bytes.Buffer
+	err := o.createSnippet(mockInput("taken\n"), &out, []string{"echo", "new"})
+	assert.ErrorContains(t, err, "already exists")
+
+	list := readSnippets(t, o.config.General.SnippetFile)
+	assert.Len(t, list.Snippets, 1, "nothing is written on a duplicate")
 }
 
-func compareSnippets(a, b snippet.Snippets) bool {
-	if len(a.Snippets) != len(b.Snippets) {
-		return false
-	}
-	for i := range a.Snippets {
-		if a.Snippets[i].Description != b.Snippets[i].Description || a.Snippets[i].Command != b.Snippets[i].Command {
-			return false
-		}
-	}
-	return true
+func TestCreateSnippetCancel(t *testing.T) {
+	o := testOptions(t, "cat")
+
+	var out bytes.Buffer
+	err := o.createSnippet(mockInput(""), &out, nil)
+	assert.ErrorIs(t, err, errCanceled)
+}
+
+func TestCreateSnippetWritesOnlyToTheMainFile(t *testing.T) {
+	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "existing", Command: "echo old"})
+
+	dir := filepath.Join(t.TempDir(), "dir")
+	require.NoError(t, os.Mkdir(dir, 0o755))
+	dirFile := filepath.Join(dir, "extra.toml")
+	require.NoError(t, (&snippet.Snippets{Snippets: []snippet.SnippetInfo{
+		{Description: "in a directory", Command: "echo dir"},
+	}}).Save(dirFile))
+	o.config.General.SnippetDirs = []string{dir}
+
+	var out bytes.Buffer
+	require.NoError(t, o.createSnippet(mockInput("a new one\n"), &out, []string{"echo", "new"}))
+
+	main := readSnippets(t, o.config.General.SnippetFile)
+	assert.Len(t, main.Snippets, 2, "the new snippet goes to the main file only")
+
+	other := readSnippets(t, dirFile)
+	require.Len(t, other.Snippets, 1)
+	assert.Equal(t, "in a directory", other.Snippets[0].Description)
+}
+
+func TestLastSnippetLine(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "snippet.toml")
+	require.NoError(t, os.WriteFile(file, []byte(strings.Join([]string{
+		"[[Snippets]]",
+		`  Description = "one"`,
+		"",
+		"[[Snippets]]",
+		`  Description = "two"`,
+		"",
+	}, "\n")), 0o600))
+
+	line, err := lastSnippetLine(file)
+	require.NoError(t, err)
+	assert.Equal(t, 4, line)
+}
+
+func TestLastSnippetLineEmptyFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "snippet.toml")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	line, err := lastSnippetLine(file)
+	require.NoError(t, err)
+	assert.Equal(t, 0, line)
+}
+
+func TestRunnerRejectsMissingEditor(t *testing.T) {
+	o := testOptions(t, "cat")
+	err := o.runner().edit("", o.config.General.SnippetFile, 0)
+	assert.ErrorContains(t, err, "no editor configured")
+}
+
+func TestRunnerPrefixIsNotMutated(t *testing.T) {
+	requirePOSIX(t)
+
+	prefix := []string{"sh", "-c"}
+	r := runner{prefix: prefix}
+
+	var out bytes.Buffer
+	require.NoError(t, r.run("echo hello", nil, &out))
+	assert.Equal(t, "hello\n", out.String())
+	assert.Equal(t, []string{"sh", "-c"}, prefix, "the config slice must not be appended to")
+}
+
+func TestAutoSyncIsSkippedByDefault(t *testing.T) {
+	o := testOptions(t, "cat")
+	assert.NoError(t, o.autoSync())
+}
+
+func TestAutoSyncNeedsCredentials(t *testing.T) {
+	o := testOptions(t, "cat")
+	o.config.Gist.AutoSync = true
+
+	assert.ErrorIs(t, o.autoSync(), petSync.ErrNoToken)
 }

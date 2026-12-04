@@ -1,30 +1,42 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 
-	"github.com/knqyf263/pet/path"
 	"github.com/pelletier/go-toml"
-	"github.com/pkg/errors"
 )
 
-// Conf is global config variable
-var Conf Config
+const (
+	// DefaultColumn is the width of the description column in pet list.
+	DefaultColumn = 40
+	// DefaultFormat is the snippet display format used when none is set.
+	DefaultFormat = "[$description]: $command $tags"
+	// DefaultSelectCmd is the interactive picker pet ships with.
+	DefaultSelectCmd = "fzf --ansi --layout=reverse --border --height=90% --pointer=* --cycle --prompt=Snippets:"
+	// DefaultRemoteFile is the file name used for remote snippets.
+	DefaultRemoteFile = "pet-snippet.toml"
+	// DefaultBackend is the sync backend used when none is set.
+	DefaultBackend = "gist"
+)
 
-// Config is a struct of config
+// Config mirrors config.toml. Field names are the on-disk keys, and the
+// decoder matches them case-insensitively, so adding toml tags here would
+// break configs written with different capitalisation.
 type Config struct {
-	General GeneralConfig
-	Gist    GistConfig
-	GitLab  GitLabConfig
-	GHEGist GHEGistConfig
+	General General
+	Gist    Gist
+	GitLab  GitLab
+	GHEGist GHEGist
 }
 
-// GeneralConfig is a struct of general config
-type GeneralConfig struct {
+type General struct {
 	SnippetFile string
 	SnippetDirs []string
 	Editor      string
@@ -37,8 +49,7 @@ type GeneralConfig struct {
 	Cmd         []string
 }
 
-// GistConfig is a struct of config for Gist
-type GistConfig struct {
+type Gist struct {
 	FileName    string `toml:"file_name"`
 	AccessToken string `toml:"access_token"`
 	GistID      string `toml:"gist_id"`
@@ -46,19 +57,17 @@ type GistConfig struct {
 	AutoSync    bool `toml:"auto_sync"`
 }
 
-// GitLabConfig is a struct of config for GitLabSnippet
-type GitLabConfig struct {
+type GitLab struct {
 	FileName    string `toml:"file_name"`
 	AccessToken string `toml:"access_token"`
 	Url         string
 	ID          string
 	Visibility  string
 	AutoSync    bool `toml:"auto_sync"`
-	SkipSsl     bool `toml:"skip_ssl"`
+	SkipSSL     bool `toml:"skip_ssl"`
 }
 
-// GHEGistConfig is a struct of config for Gist of Github Enterprise
-type GHEGistConfig struct {
+type GHEGist struct {
 	BaseUrl     string `toml:"base_url"`
 	UploadUrl   string `toml:"upload_url"`
 	FileName    string `toml:"file_name"`
@@ -68,114 +77,130 @@ type GHEGistConfig struct {
 	AutoSync    bool `toml:"auto_sync"`
 }
 
-// Flag is global flag variable
-var Flag FlagConfig
-
-// FlagConfig is a struct of flag
-type FlagConfig struct {
-	Debug        bool
-	Query        string
-	FilterTag    string
-	Command      bool
-	Delimiter    string
-	OneLine      bool
-	Color        bool
-	Tag          bool
-	UseMultiLine bool
-	UseEditor    bool
-	Silent       bool
-	Raw          bool
+// SnippetFormat returns the configured display format or the default one.
+func (g General) SnippetFormat() string {
+	if g.Format == "" {
+		return DefaultFormat
+	}
+	return g.Format
 }
 
-// Load loads a config toml
-func (cfg *Config) Load(filePath string) error {
-	_, err := os.Stat(filePath)
-	if err == nil {
-		f, err := os.ReadFile(filePath)
-		if err != nil {
-			return err
-		}
-
-		err = toml.Unmarshal(f, cfg)
-		if err != nil {
-			return err
-		}
-
-		var snippetdirs []string
-		snippetdirs = append(snippetdirs, cfg.General.SnippetDirs...)
-		cfg.General.SnippetDirs = snippetdirs
-		return nil
+// ColumnWidth returns the configured column width or the default one.
+func (g General) ColumnWidth() int {
+	if g.Column <= 0 {
+		return DefaultColumn
 	}
+	return g.Column
+}
 
-	if !os.IsNotExist(err) {
-		return err
+// SelectCommand returns the configured picker command or the default one.
+func (g General) SelectCommand() string {
+	if g.SelectCmd == "" {
+		return DefaultSelectCmd
 	}
+	return g.SelectCmd
+}
 
-	f, err := os.Create(filePath)
+// Load reads the config at filePath. When the file does not exist it writes a
+// default config and creates the main snippet file.
+func Load(filePath string) (*Config, error) {
+	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return err
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("read config: %w", err)
+		}
+		return create(filePath)
 	}
 
-	dir, err := GetDefaultConfigDir()
+	cfg := &Config{}
+	if err := toml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", filePath, err)
+	}
+	return cfg, nil
+}
+
+func create(filePath string) (*Config, error) {
+	dir, err := DefaultDir()
 	if err != nil {
-		return errors.Wrap(err, "Failed to get the default config directory")
+		return nil, err
 	}
 
+	cfg := &Config{}
 	cfg.General.SnippetFile = filepath.Join(dir, "snippet.toml")
-	_, err = os.Create(cfg.General.SnippetFile)
-	if err != nil {
-		return errors.Wrap(err, "Failed to create a snippet file")
-	}
-
-	cfg.General.Editor = os.Getenv("EDITOR")
-	if cfg.General.Editor == "" && runtime.GOOS != "windows" {
-		if isCommandAvailable("sensible-editor") {
-			cfg.General.Editor = "sensible-editor"
-		} else {
-			cfg.General.Editor = "vim"
-		}
-	}
-
-	cfg.General.Column = 40
-	cfg.General.SelectCmd = "fzf --ansi --layout=reverse --border --height=90% --pointer=* --cycle --prompt=Snippets:"
-	cfg.General.Backend = "gist"
-	cfg.General.Color = false
-	cfg.General.Format = "[$description]: $command $tags"
-
-	cfg.Gist.FileName = "pet-snippet.toml"
-
-	cfg.GitLab.FileName = "pet-snippet.toml"
+	cfg.General.Editor = defaultEditor()
+	cfg.General.Column = DefaultColumn
+	cfg.General.SelectCmd = DefaultSelectCmd
+	cfg.General.Backend = DefaultBackend
+	cfg.General.Format = DefaultFormat
+	cfg.Gist.FileName = DefaultRemoteFile
+	cfg.GitLab.FileName = DefaultRemoteFile
 	cfg.GitLab.Visibility = "private"
 
-	return toml.NewEncoder(f).Encode(cfg)
+	// Never truncate an existing snippet file: a user who deletes only the
+	// config would lose every snippet otherwise.
+	if _, err := os.Stat(cfg.General.SnippetFile); errors.Is(err, fs.ErrNotExist) {
+		f, err := os.OpenFile(cfg.General.SnippetFile, os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("create snippet file: %w", err)
+		}
+		f.Close()
+	}
+
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
+		return nil, fmt.Errorf("encode default config: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
+		return nil, fmt.Errorf("create config directory: %w", err)
+	}
+	if err := os.WriteFile(filePath, buf.Bytes(), 0o600); err != nil {
+		return nil, fmt.Errorf("write config: %w", err)
+	}
+
+	return cfg, nil
 }
 
-// GetDefaultConfigDir returns the default config directory *in absolute format*.
-func GetDefaultConfigDir() (dir string, err error) {
-	if env, ok := os.LookupEnv("PET_CONFIG_DIR"); ok {
-		dir = env
-	} else if runtime.GOOS == "windows" {
-		dir = os.Getenv("APPDATA")
-		if dir == "" {
-			dir = filepath.Join(os.Getenv("USERPROFILE"), "Application Data", "pet")
+func defaultEditor() string {
+	if editor := os.Getenv("EDITOR"); editor != "" {
+		return editor
+	}
+	if runtime.GOOS == "windows" {
+		return "notepad"
+	}
+	if isCommandAvailable("sensible-editor") {
+		return "sensible-editor"
+	}
+	return "vim"
+}
+
+// DefaultDir returns the directory pet keeps its configuration in. It is
+// overridable with PET_CONFIG_DIR.
+func DefaultDir() (string, error) {
+	dir := os.Getenv("PET_CONFIG_DIR")
+	if dir == "" {
+		if runtime.GOOS == "windows" {
+			base, err := os.UserConfigDir()
+			if err != nil {
+				return "", fmt.Errorf("resolve config directory: %w", err)
+			}
+			dir = filepath.Join(base, "pet")
+		} else {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", fmt.Errorf("resolve home directory: %w", err)
+			}
+			// macOS keeps ~/.config/pet so existing installs keep working.
+			dir = filepath.Join(home, ".config", "pet")
 		}
-		dir = filepath.Join(dir, "pet")
-	} else {
-		dir = filepath.Join(os.Getenv("HOME"), ".config", "pet")
 	}
 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("cannot create directory: %v", err)
+		return "", fmt.Errorf("create config directory: %w", err)
 	}
-
-	// Expand the path to its absolute form
-	return path.Expand(dir)
+	return filepath.Abs(dir)
 }
 
 func isCommandAvailable(name string) bool {
-	cmd := exec.Command("/bin/sh", "-c", "command -v "+name)
-	if err := cmd.Run(); err != nil {
-		return false
-	}
-	return true
+	_, err := exec.LookPath(name)
+	return err == nil
 }

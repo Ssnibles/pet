@@ -3,95 +3,70 @@ package dialog
 import (
 	"regexp"
 	"strings"
-
-	"github.com/awesome-gocui/gocui"
 )
 
-var (
-	views = []string{}
-
-	//CurrentCommand is the command before assigning to variables
-	CurrentCommand string
-	//FinalCommand is the command after assigning to variables
-	FinalCommand string
-
-	// This matches most encountered patterns
-	// Skips match if there is a whitespace at the end ex. <param='my >
-	// Ignores <, > characters since they're used to match the pattern
-	parameterStringRegex = `<([^<>]*[^\s])>`
-)
-
-func insertParams(command string, filledInParams map[string]string) string {
-	r := regexp.MustCompile(parameterStringRegex)
-
-	matches := r.FindAllStringSubmatch(command, -1)
-	if len(matches) == 0 {
-		return command
-	}
-
-	resultCommand := command
-
-	// First match is the whole match (with brackets), second is the first group
-	// Ex. echo <param='my param'>
-	// -> matches[0][0]: <param='my param'>
-	// -> matches[0][1]: param='my param'
-	for _, p := range matches {
-		whole, matchedGroup := p[0], p[1]
-		param, _, _ := strings.Cut(matchedGroup, "=")
-
-		// Replace the whole match with the filled-in value of the param
-		resultCommand = strings.Replace(resultCommand, whole, filledInParams[param], -1)
-	}
-
-	return resultCommand
+// Parameter is a placeholder found in a snippet command.
+type Parameter struct {
+	Name  string
+	Value string
 }
 
-// SearchForParams returns variables from a command
-func SearchForParams(command string) [][2]string {
-	r := regexp.MustCompile(parameterStringRegex)
+// Parameter placeholders look like <name> or <name=default>. A trailing space
+// is rejected so that "<param='my >" is not treated as a placeholder.
+var parameterRegex = regexp.MustCompile(`<([^<>]*[^\s])>`)
 
-	params := r.FindAllStringSubmatch(command, -1)
-	if len(params) == 0 {
+// Alternative defaults look like <name=|_a_|_b_|>.
+var multipleValuesRegex = regexp.MustCompile(`(\|_.*?_\|)`)
+
+// ParseParams returns the placeholders of command in order of first
+// appearance. A repeated placeholder keeps its position and takes the last
+// default value it was given.
+func ParseParams(command string) []Parameter {
+	var params []Parameter
+	index := map[string]int{}
+
+	for _, m := range parameterRegex.FindAllStringSubmatch(command, -1) {
+		name, value, hasDefault := strings.Cut(m[1], "=")
+
+		i, seen := index[name]
+		if !seen {
+			index[name] = len(params)
+			params = append(params, Parameter{Name: name, Value: value})
+			continue
+		}
+		if hasDefault {
+			params[i].Value = value
+		}
+	}
+
+	return params
+}
+
+// Fill replaces every placeholder in command with the matching value.
+func Fill(command string, params []Parameter) string {
+	values := make(map[string]string, len(params))
+	for _, p := range params {
+		values[p.Name] = p.Value
+	}
+
+	return parameterRegex.ReplaceAllStringFunc(command, func(match string) string {
+		name, _, _ := strings.Cut(match[1:len(match)-1], "=")
+		return values[name]
+	})
+}
+
+// Options returns the alternative default values of a parameter, or nil when
+// the value uses the plain syntax.
+func Options(value string) []string {
+	matches := multipleValuesRegex.FindAllStringSubmatch(value, -1)
+	if len(matches) == 0 {
 		return nil
 	}
 
-	extracted := map[string]string{}
-	ordered_params := [][2]string{}
-	for _, p := range params {
-		_, matchedGroup := p[0], p[1]
-		paramKey, defaultValue, separatorFound := strings.Cut(matchedGroup, "=")
-		_, param_exists := extracted[paramKey]
-
-		// Set to empty if no value is provided and param is not already set
-		if !separatorFound && !param_exists {
-			extracted[paramKey] = ""
-		} else if separatorFound {
-			// Set to default value instead if it is provided
-			extracted[paramKey] = defaultValue
-		}
-
-		// Fill in the keys only if seen for the first time to track order
-		if !param_exists {
-			ordered_params = append(ordered_params, [2]string{paramKey, ""})
-		}
+	options := make([]string, 0, len(matches))
+	for _, m := range matches {
+		// Strip the |_ and _| separators.
+		options = append(options, m[1][2:len(m[1])-2])
 	}
-
-	// Fill in the values
-	for i, param := range ordered_params {
-		pair := [2]string{param[0], extracted[param[0]]}
-		ordered_params[i] = pair
-	}
-	return ordered_params
-}
-
-func evaluateParams(g *gocui.Gui, _ *gocui.View) error {
-	paramsFilled := map[string]string{}
-	for _, v := range views {
-		view, _ := g.View(v)
-		res := view.Buffer()
-		res = strings.Replace(res, "\n", "", -1)
-		paramsFilled[v] = strings.TrimSpace(res)
-	}
-	FinalCommand = insertParams(CurrentCommand, paramsFilled)
-	return gocui.ErrQuit
+	return options
 }

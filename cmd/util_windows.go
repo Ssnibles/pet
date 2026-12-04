@@ -4,30 +4,23 @@ package cmd
 
 import (
 	"fmt"
-	"io"
-	"os"
 	"os/exec"
+	"slices"
 	"syscall"
-
-	"github.com/knqyf263/pet/config"
 )
 
-func run(command string, r io.Reader, w io.Writer) error {
-	var cmd *exec.Cmd
-	if len(config.Conf.General.Cmd) > 0 {
-		line := append(config.Conf.General.Cmd, command)
-		cmd = exec.Command(line[0], line[1:]...)
-	} else {
-		cmd = exec.Command("cmd.exe")
-		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: fmt.Sprintf("/c \"%s\"", command)}
+// newProcess builds the command that runs command. general.cmd replaces the
+// shell when it is set, with command passed as one argument.
+func newProcess(prefix []string, command string) (*exec.Cmd, error) {
+	if len(prefix) > 0 {
+		return exec.Command(prefix[0], slices.Concat(prefix[1:], []string{command})...), nil
 	}
-	cmd.Stderr = os.Stderr
-	cmd.Stdout = w
-	cmd.Stdin = r
-	return cmd.Run()
+
+	process := exec.Command("cmd.exe")
+	process.SysProcAttr = &syscall.SysProcAttr{CmdLine: fmt.Sprintf("/c \"%s\"", command)}
+	return process, nil
 }
 
-func editFile(command string, filePath string, startingLine int) error {
-	command += " " + filePath
-	return run(command, os.Stdin, os.Stdout)
+func editorCommand(editor, file string, line int) string {
+	return editor + " " + file
 }

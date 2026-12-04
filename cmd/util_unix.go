@@ -3,29 +3,24 @@
 package cmd
 
 import (
-	"io"
-	"os"
 	"os/exec"
+	"slices"
 	"strconv"
-
-	"github.com/knqyf263/pet/config"
 )
 
-func run(command string, r io.Reader, w io.Writer) error {
-	var cmd *exec.Cmd
-	if len(config.Conf.General.Cmd) > 0 {
-		line := append(config.Conf.General.Cmd, command)
-		cmd = exec.Command(line[0], line[1:]...)
-	} else {
-		cmd = exec.Command("sh", "-c", command)
+// newProcess builds the command that runs command. general.cmd replaces the
+// shell when it is set, with command passed as one argument.
+func newProcess(prefix []string, command string) (*exec.Cmd, error) {
+	if len(prefix) > 0 {
+		return exec.Command(prefix[0], slices.Concat(prefix[1:], []string{command})...), nil
 	}
-	cmd.Stderr = os.Stderr
-	cmd.Stdout = w
-	cmd.Stdin = r
-	return cmd.Run()
+	return exec.Command("sh", "-c", command), nil
 }
 
-func editFile(command string, filePath string, startingLine int) error {
-	command += " +" + strconv.Itoa(startingLine) + " " + filePath
-	return run(command, os.Stdin, os.Stdout)
+func editorCommand(editor, file string, line int) string {
+	if line <= 0 {
+		return editor + " " + file
+	}
+	// vim, nano and most editors accept +LINE.
+	return editor + " +" + strconv.Itoa(line) + " " + file
 }

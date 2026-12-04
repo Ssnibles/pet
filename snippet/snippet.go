@@ -162,6 +162,23 @@ func (s *Snippets) Save(mainFile string) error {
 	return nil
 }
 
+// Path returns the absolute path of the main snippet file.
+func (st Store) Path() (string, error) {
+	if st.File == "" {
+		return "", errors.New("no snippet file configured")
+	}
+	return path.Expand(st.File)
+}
+
+// Write replaces the main snippet file with data.
+func (st Store) Write(data []byte) error {
+	file, err := st.Path()
+	if err != nil {
+		return err
+	}
+	return writeFile(file, data)
+}
+
 // TOML returns the snippets as a TOML document.
 func (s *Snippets) TOML() (string, error) {
 	var buf bytes.Buffer

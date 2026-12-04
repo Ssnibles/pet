@@ -14,8 +14,16 @@
 
 package main
 
-import "github.com/knqyf263/pet/cmd"
+import (
+	"fmt"
+	"os"
+
+	"github.com/knqyf263/pet/cmd"
+)
 
 func main() {
-	cmd.Execute()
+	if err := cmd.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
