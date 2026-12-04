@@ -42,7 +42,7 @@ func (p picker) commands(args []string, raw bool) ([]string, error) {
 	}
 
 	if len(picked) == 1 && !raw {
-		if filled, ok, err := fillParams(picked[0].Command); err != nil {
+		if filled, ok, err := fillParams(picked[0]); err != nil {
 			return nil, err
 		} else if ok {
 			return []string{filled}, nil
@@ -131,13 +131,14 @@ func renderLine(s snippet.SnippetInfo, format string, colour bool) string {
 
 // fillParams opens the parameter form. It reports false when the command has
 // no placeholders or when the user cancels.
-func fillParams(command string) (filled string, ok bool, err error) {
-	params := dialog.ParseParams(command)
+func fillParams(s snippet.SnippetInfo) (filled string, ok bool, err error) {
+	params := dialog.ParseParams(s.Command)
 	if len(params) == 0 {
 		return "", false, nil
 	}
 
-	filled, err = dialog.Run(command, params, os.Stdin, os.Stderr)
+	content := dialog.Content{Description: s.Description, Command: s.Command}
+	filled, err = dialog.Run(content, params, os.Stdin, os.Stderr)
 	if errors.Is(err, dialog.ErrCanceled) {
 		return "", false, nil
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/cursor"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,7 +57,7 @@ func press(m *form, keys ...string) *form {
 }
 
 func TestFormPrefillsDefaults(t *testing.T) {
-	m := newForm("git log <branch=main> <author>", []Parameter{
+	m := newForm(Content{Command: "git log <branch=main> <author>"}, []Parameter{
 		{"branch", "main"},
 		{"author", ""},
 	}, 0)
@@ -69,7 +70,7 @@ func TestFormPrefillsDefaults(t *testing.T) {
 }
 
 func TestFormShowsFirstAlternative(t *testing.T) {
-	m := newForm("echo <who=|_alice_||_bob_|>", ParseParams("echo <who=|_alice_||_bob_|>"), 0)
+	m := testForm("echo <who=|_alice_||_bob_|>", 0)
 
 	require.Len(t, m.fields, 1)
 	assert.Equal(t, []string{"alice", "bob"}, m.fields[0].options)
@@ -77,7 +78,7 @@ func TestFormShowsFirstAlternative(t *testing.T) {
 }
 
 func TestFormMoveFocus(t *testing.T) {
-	m := newForm("echo <a> <b> <c>", ParseParams("echo <a> <b> <c>"), 0)
+	m := testForm("echo <a> <b> <c>", 0)
 
 	m = press(m, "tab")
 	assert.Equal(t, 1, m.focus)
@@ -98,13 +99,13 @@ func TestFormMoveFocus(t *testing.T) {
 }
 
 func TestFormMoveFocusWithoutFields(t *testing.T) {
-	m := newForm("echo hi", nil, 0)
+	m := testForm("echo hi", 0)
 	assert.NotPanics(t, func() { press(m, "tab", "up", "left", "right") })
 	assert.Equal(t, 0, m.focus)
 }
 
 func TestFormCycleOptions(t *testing.T) {
-	m := newForm("echo <who=|_alice_||_bob_||_carol_|>", ParseParams("echo <who=|_alice_||_bob_||_carol_|>"), 0)
+	m := testForm("echo <who=|_alice_||_bob_||_carol_|>", 0)
 
 	m = press(m, "right")
 	assert.Equal(t, 1, m.fields[0].option)
@@ -120,20 +121,20 @@ func TestFormCycleOptions(t *testing.T) {
 }
 
 func TestFormCycleIgnoredWithoutOptions(t *testing.T) {
-	m := newForm("echo <a=1>", ParseParams("echo <a=1>"), 0)
+	m := testForm("echo <a=1>", 0)
 	m = press(m, "right", "left")
 	assert.Equal(t, 0, m.fields[0].option)
 	assert.Equal(t, "1", m.fields[0].input.Value())
 }
 
 func TestFormTyping(t *testing.T) {
-	m := newForm("echo <a>", ParseParams("echo <a>"), 0)
+	m := testForm("echo <a>", 0)
 	m = press(m, "h", "i")
 	assert.Equal(t, "hi", m.fields[0].input.Value())
 }
 
 func TestFormEnterSubmits(t *testing.T) {
-	m := newForm("echo <a> <b>", ParseParams("echo <a> <b>"), 0)
+	m := testForm("echo <a> <b>", 0)
 	m = press(m, "x", "tab", "y", "enter")
 
 	assert.True(t, m.done)
@@ -142,7 +143,7 @@ func TestFormEnterSubmits(t *testing.T) {
 }
 
 func TestFormMoveFocusWithControlKeys(t *testing.T) {
-	m := newForm("echo <a> <b> <c>", ParseParams("echo <a> <b> <c>"), 0)
+	m := testForm("echo <a> <b> <c>", 0)
 
 	m = press(m, "ctrl+j")
 	assert.Equal(t, 1, m.focus)
@@ -163,7 +164,7 @@ func TestFormMoveFocusWithControlKeys(t *testing.T) {
 func TestFormCancel(t *testing.T) {
 	for _, k := range []string{"esc", "ctrl+c"} {
 		t.Run(k, func(t *testing.T) {
-			m := newForm("echo <a>", ParseParams("echo <a>"), 0)
+			m := testForm("echo <a>", 0)
 			m = press(m, k)
 			assert.True(t, m.cancel)
 			assert.False(t, m.done)
@@ -172,52 +173,111 @@ func TestFormCancel(t *testing.T) {
 }
 
 func TestFormResize(t *testing.T) {
-	m := newForm("echo <branch>", ParseParams("echo <branch>"), 0)
+	m := testForm("echo <branch>", 0)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = next.(*form)
 
 	assert.Equal(t, 120, m.width)
-	// The value area is the terminal width minus the marker and the label column.
-	assert.Equal(t, 120-len("branch")-4, m.fields[0].input.Width)
+	// The value area is the terminal width minus the marker, the label column
+	// and a column to keep the cursor off the edge.
+	assert.Equal(t, 120-len("branch")-6, m.fields[0].input.Width)
 
 	next, _ = m.Update(tea.WindowSizeMsg{Width: 0})
 	assert.Equal(t, 120, next.(*form).width, "a zero width is ignored")
 }
 
 func TestFormNarrowTerminalKeepsSpaceForTheValue(t *testing.T) {
-	m := newForm("echo <a>", ParseParams("echo <a>"), 8)
+	m := testForm("echo <a>", 8)
 	assert.GreaterOrEqual(t, m.fields[0].input.Width, 10)
 }
 
 func TestFormView(t *testing.T) {
-	m := newForm("echo <branch=main> <who=|_alice_||_bob_|>",
+	m := newForm(Content{Description: "Git: current branch", Command: "echo <branch=main> <who=|_alice_||_bob_|>"},
 		ParseParams("echo <branch=main> <who=|_alice_||_bob_|>"), 70)
 
 	plain := stripANSI(m.View())
-	assert.Contains(t, plain, "echo <branch=main> <who=|_alice_||_bob_|>")
+	assert.Contains(t, plain, "Git: current branch\n", "the description comes first")
+	assert.Contains(t, plain, "echo main alice", "the command is previewed with the defaults")
 	assert.Contains(t, plain, "> branch  main")
 	assert.Contains(t, plain, "  who     alice  (1/2)")
 	assert.Contains(t, plain, "left/right change")
 	assert.Contains(t, plain, "esc cancel")
-	assert.NotContains(t, plain, "Command")
+}
+
+func TestFormViewWithoutDescription(t *testing.T) {
+	m := testForm("echo <a=1>", 60)
+	assert.True(t, strings.HasPrefix(stripANSI(m.View()), "echo 1\n"), "the preview is the first line")
+}
+
+func TestFormPreviewFollowsTyping(t *testing.T) {
+	m := testForm("git log <branch=main> --author=<who>", 60)
+	assert.Contains(t, stripANSI(m.View()), "git log main --author=")
+
+	m = press(m, "tab", "a", "l", "i", "c", "e")
+
+	plain := stripANSI(m.View())
+	assert.Contains(t, plain, "git log main --author=alice")
+}
+
+func TestFormPreviewFollowsOptionCycling(t *testing.T) {
+	m := testForm("echo <who=|_alice_||_bob_|>", 60)
+	assert.Contains(t, stripANSI(m.View()), "echo alice")
+
+	m = press(m, "right")
+	assert.Contains(t, stripANSI(m.View()), "echo bob")
+}
+
+func TestFormPreviewShowsEmptyValues(t *testing.T) {
+	m := testForm(`find <path=.> -iname "<name>*_test.go"`, 60)
+	assert.Contains(t, stripANSI(m.View()), `find . -iname "*_test.go"`)
+
+	m = press(m, "tab", "m", "a", "i", "n")
+	assert.Contains(t, stripANSI(m.View()), `find . -iname "main*_test.go"`)
+}
+
+func TestFormPreviewWrapsLongCommands(t *testing.T) {
+	command := "echo <a> " + strings.Repeat("padding ", 10)
+	narrow := newForm(Content{Command: command}, []Parameter{{Name: "a", Value: "x"}}, 30)
+
+	plain := stripANSI(narrow.View())
+	for _, line := range strings.Split(plain, "\n") {
+		assert.LessOrEqual(t, runewidth.StringWidth(line), 30, "no line may exceed the terminal width")
+	}
+	assert.Greater(t, strings.Count(plain, "\n"), 6, "the long command takes several lines")
+}
+
+func TestFormPreviewIsCappedToTheTerminal(t *testing.T) {
+	command := "echo <a>\n" + strings.Repeat("filler\n", 30)
+	m := newForm(Content{Command: command}, ParseParams(command), 40)
+	m.height = 12
+
+	plain := stripANSI(m.View())
+	assert.Contains(t, plain, "...", "the capped preview is marked")
+	assert.LessOrEqual(t, strings.Count(plain, "\n")+1, 12, "the form stays inside the terminal")
+}
+
+func TestFormPreviewHasNoTrailingSpaces(t *testing.T) {
+	m := newForm(Content{Command: "echo <a>"}, []Parameter{{Name: "a", Value: "x"}}, 40)
+
+	first, _, _ := strings.Cut(stripANSI(m.View()), "\n")
+	assert.Equal(t, strings.TrimRight(first, " "), first, "the preview line is not padded")
 }
 
 func TestFormViewHasOneLinePerParameter(t *testing.T) {
-	m := newForm("kubectl <verb=get> <kind=pods> <name=|_web_||_api_|>",
-		ParseParams("kubectl <verb=get> <kind=pods> <name=|_web_||_api_|>"), 80)
+	m := testForm("kubectl <verb=get> <kind=pods> <name=|_web_||_api_|>", 80)
 
 	// command, blank, three parameters, blank, help
 	assert.Equal(t, 7, strings.Count(m.View(), "\n")+1)
 }
 
 func TestFormViewHidesOptionHintWithoutDefaults(t *testing.T) {
-	m := newForm("echo <a> <b>", ParseParams("echo <a> <b>"), 80)
+	m := testForm("echo <a> <b>", 80)
 	assert.NotContains(t, m.View(), "left/right change")
 	assert.NotContains(t, m.View(), "(")
 }
 
 func TestFormViewMovesTheMarker(t *testing.T) {
-	m := newForm("echo <a=1> <b=2>", ParseParams("echo <a=1> <b=2>"), 60)
+	m := testForm("echo <a=1> <b=2>", 60)
 	assert.Contains(t, stripANSI(m.View()), "> a  1")
 	assert.Contains(t, stripANSI(m.View()), "  b  2")
 
@@ -227,16 +287,16 @@ func TestFormViewMovesTheMarker(t *testing.T) {
 }
 
 func TestFormViewCounterFollowsTheValue(t *testing.T) {
-	m := newForm("echo <x=|_one_||_two_|>", ParseParams("echo <x=|_one_||_two_|>"), 60)
+	m := testForm("echo <x=|_one_||_two_|>", 60)
 	assert.Contains(t, stripANSI(m.View()), "> x  one  (1/2)")
 
 	m = press(m, "right")
 	assert.Contains(t, stripANSI(m.View()), "> x  two  (2/2)")
 }
 
-func TestFormViewEscapesNewlines(t *testing.T) {
-	m := newForm("echo a\necho <b>", ParseParams("echo a\necho <b>"), 0)
-	assert.Contains(t, m.View(), `echo a\necho <b>`)
+func TestFormPreviewKeepsNewlines(t *testing.T) {
+	m := newForm(Content{Command: "echo a\necho <b>"}, []Parameter{{Name: "b", Value: "b"}}, 40)
+	assert.Contains(t, stripANSI(m.View()), "echo a\necho b")
 }
 
 func TestRunNeedsATerminal(t *testing.T) {
@@ -245,15 +305,20 @@ func TestRunNeedsATerminal(t *testing.T) {
 	defer in.Close()
 	defer out.Close()
 
-	_, err = Run("echo <a>", ParseParams("echo <a>"), in, io.Discard)
+	_, err = Run(Content{Command: "echo <a>"}, ParseParams("echo <a>"), in, io.Discard)
 	assert.ErrorContains(t, err, "needs a terminal")
 }
 
 func TestFormIgnoresMessagesWithoutFields(t *testing.T) {
-	m := newForm("echo hi", nil, 0)
+	m := testForm("echo hi", 0)
 	assert.NotPanics(t, func() {
 		next, _ := m.Update(cursor.BlinkMsg{})
 		next, _ = next.Update(tea.WindowSizeMsg{Width: 80})
 		next.(*form).View()
 	})
+}
+
+// testForm builds a form for command with its parameters parsed.
+func testForm(command string, width int) *form {
+	return newForm(Content{Command: command}, ParseParams(command), width)
 }

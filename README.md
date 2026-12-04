@@ -116,6 +116,11 @@ The parameter form takes:
 | `enter` | run the command |
 | `esc`, `ctrl+c` | cancel |
 
+The form shows the snippet description above the command, and the command is
+rebuilt from the values you type, so you can check the result before running
+it. A long command wraps, and one that would not fit the terminal is cut off
+with `...`.
+
 # Examples
 Some examples are shown below.
 

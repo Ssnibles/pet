@@ -18,11 +18,22 @@ import (
 var ErrCanceled = errors.New("canceled")
 
 var (
+	titleStyle   = lipgloss.NewStyle().Bold(true)
 	focusedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
 	dimStyle     = lipgloss.NewStyle().Faint(true)
 )
 
-const defaultWidth = 60
+const (
+	defaultWidth  = 60
+	defaultHeight = 24
+)
+
+// Content is what the form shows above the parameters. The command is
+// previewed with the current values filled in.
+type Content struct {
+	Description string
+	Command     string
+}
 
 // field is one parameter row. A field with options is cycled with the arrow
 // keys and remains editable.
@@ -35,7 +46,8 @@ type field struct {
 
 // form is the bubbletea model for filling in snippet parameters.
 type form struct {
-	command     string
+	content     Content
+	height      int
 	fields      []field
 	focus       int
 	width       int
@@ -45,12 +57,12 @@ type form struct {
 	cancel      bool
 }
 
-func newForm(command string, params []Parameter, width int) *form {
+func newForm(content Content, params []Parameter, width int) *form {
 	if width <= 0 {
 		width = defaultWidth
 	}
 
-	f := &form{command: command, width: width}
+	f := &form{content: content, width: width, height: defaultHeight}
 	for _, p := range params {
 		f.labels = max(f.labels, runewidth.StringWidth(p.Name))
 	}
@@ -85,6 +97,9 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width)
+		if msg.Height > 0 {
+			m.height = msg.Height
+		}
 		return m, nil
 
 	case tea.KeyMsg:
@@ -123,8 +138,12 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *form) View() string {
-	lines := []string{dimStyle.Render(
-		runewidth.Truncate(strings.ReplaceAll(m.command, "\n", `\n`), m.width, "..."))}
+	var lines []string
+
+	if description := runewidth.Truncate(m.content.Description, m.width, "..."); description != "" {
+		lines = append(lines, titleStyle.Render(description))
+	}
+	lines = append(lines, m.previewLines()...)
 
 	if len(m.fields) > 0 {
 		lines = append(lines, "")
@@ -135,6 +154,32 @@ func (m *form) View() string {
 
 	help := runewidth.Truncate(strings.Join(m.help(), "  "), m.width, "...")
 	lines = append(lines, "", dimStyle.Render(help))
+	return strings.Join(lines, "\n")
+}
+
+// previewLines renders the command with the values typed so far. It wraps, and
+// stops before the form would grow past the terminal.
+func (m *form) previewLines() []string {
+	wrapped := strings.Split(wrap(Fill(m.content.Command, m.collect()), m.width), "\n")
+
+	limit := max(m.height-10, 3)
+	if len(wrapped) <= limit {
+		return wrapped
+	}
+
+	last := runewidth.Truncate(wrapped[limit-1], max(m.width-3, 1), "")
+	return append(wrapped[:limit-1], last+"...")
+}
+
+// wrap breaks text at the given width so a long command does not rely on the
+// terminal to wrap it, which would desynchronise the renderer.
+func wrap(text string, width int) string {
+	rendered := lipgloss.NewStyle().Width(width).Render(text)
+
+	lines := strings.Split(rendered, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -226,7 +271,7 @@ func (m *form) collect() []Parameter {
 
 // Run opens the parameter form and returns the command with the values filled
 // in. It returns ErrCanceled when the user quits.
-func Run(command string, params []Parameter, in io.Reader, out io.Writer) (string, error) {
+func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (string, error) {
 	if out == nil {
 		out = os.Stderr
 	}
@@ -240,7 +285,7 @@ func Run(command string, params []Parameter, in io.Reader, out io.Writer) (strin
 		return "", errors.New("the parameter form needs a terminal")
 	}
 
-	final, err := tea.NewProgram(newForm(command, params, 0),
+	final, err := tea.NewProgram(newForm(content, params, 0),
 		tea.WithInput(in), tea.WithOutput(out)).Run()
 	if err != nil {
 		return "", fmt.Errorf("run parameter form: %w", err)
@@ -254,13 +299,14 @@ func Run(command string, params []Parameter, in io.Reader, out io.Writer) (strin
 		return "", ErrCanceled
 	}
 
-	return Fill(command, m.collect()), nil
+	return Fill(content.Command, m.collect()), nil
 }
 
 // updateWidths sizes the value area to what the terminal has left.
 func (m *form) updateWidths() {
-	// Two for the focus marker, two between label and value.
-	m.fieldsWidth = max(m.width-m.labels-4, 10)
+	// Two for the focus marker, two between label and value, two to keep the
+	// cursor cell off the last column so the line never wraps.
+	m.fieldsWidth = max(m.width-m.labels-6, 10)
 	for i := range m.fields {
 		m.fields[i].input.Width = m.fieldsWidth
 	}
