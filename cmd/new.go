@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/chzyer/readline"
+	"github.com/ergochat/readline"
 	"github.com/fatih/color"
 	"github.com/knqyf263/pet/path"
 	"github.com/knqyf263/pet/snippet"

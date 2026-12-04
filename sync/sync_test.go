@@ -66,7 +66,7 @@ func TestAutoSyncUploadsWhenLocalIsNewer(t *testing.T) {
 	require.NoError(t, AutoSync(context.Background(), client, store))
 
 	assert.Equal(t, 1, client.uploads)
-	assert.Contains(t, client.uploaded, `Description = "a"`)
+	assert.Contains(t, client.uploaded, "Description = 'a'")
 }
 
 func TestAutoSyncDoesNothingWhenTimesMatch(t *testing.T) {

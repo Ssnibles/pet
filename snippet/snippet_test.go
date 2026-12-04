@@ -168,8 +168,8 @@ func TestTOML(t *testing.T) {
 	s := &Snippets{Snippets: []SnippetInfo{sn("x", "echo hi", "tag")}}
 	got, err := s.TOML()
 	require.NoError(t, err)
-	assert.Contains(t, got, `Description = "x"`)
-	assert.Contains(t, got, `command = "echo hi"`)
+	assert.Contains(t, got, "Description = 'x'")
+	assert.Contains(t, got, "command = 'echo hi'")
 }
 
 func TestSort(t *testing.T) {

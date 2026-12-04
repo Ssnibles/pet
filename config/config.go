@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/pelletier/go-toml"
+	toml "github.com/pelletier/go-toml/v2"
 )
 
 const (

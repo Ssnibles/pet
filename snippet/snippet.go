@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/knqyf263/pet/path"
-	"github.com/pelletier/go-toml"
+	toml "github.com/pelletier/go-toml/v2"
 )
 
 // DefaultFormat is used when the config does not set one.
