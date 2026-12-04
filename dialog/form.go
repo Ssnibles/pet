@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"golang.org/x/term"
 )
 
 // ErrCanceled is returned when the user leaves the form without filling it in.
@@ -200,6 +201,12 @@ func Run(command string, params []Parameter, in io.Reader, out io.Writer) (strin
 	}
 	if in == nil {
 		in = os.Stdin
+	}
+
+	// bubbletea cannot read keys from a pipe, so fail with a plain message
+	// instead of its internal reader error.
+	if file, ok := in.(*os.File); ok && !term.IsTerminal(int(file.Fd())) {
+		return "", errors.New("the parameter form needs a terminal")
 	}
 
 	final, err := tea.NewProgram(newForm(command, params, 0),

@@ -1,6 +1,8 @@
 package dialog
 
 import (
+	"io"
+	"os"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -164,4 +166,14 @@ func TestFormView(t *testing.T) {
 func TestFormViewEscapesNewlines(t *testing.T) {
 	m := newForm("echo a\necho <b>", ParseParams("echo a\necho <b>"), 0)
 	assert.Contains(t, m.View(), `echo a\necho <b>`)
+}
+
+func TestRunNeedsATerminal(t *testing.T) {
+	in, out, err := os.Pipe()
+	require.NoError(t, err)
+	defer in.Close()
+	defer out.Close()
+
+	_, err = Run("echo <a>", ParseParams("echo <a>"), in, io.Discard)
+	assert.ErrorContains(t, err, "needs a terminal")
 }
