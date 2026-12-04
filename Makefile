@@ -6,7 +6,8 @@
 	lint \
 	fmt \
 	test \
-	check
+	check \
+	completions
 
 GOFILES := $(shell git ls-files '*.go')
 
@@ -34,3 +35,7 @@ fmt:
 
 # check runs everything CI runs.
 check: vet lint test
+
+# completions regenerates the zsh completion that releases install.
+completions: build
+	./pet completion zsh > misc/completions/zsh/_pet
