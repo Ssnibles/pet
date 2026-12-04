@@ -7,7 +7,8 @@
 	fmt \
 	test \
 	check \
-	completions
+	completions \
+	smoke
 
 GOFILES := $(shell git ls-files '*.go')
 
@@ -39,3 +40,7 @@ check: vet lint test
 # completions regenerates the zsh completion that releases install.
 completions: build
 	./pet completion zsh > misc/completions/zsh/_pet
+
+# smoke runs the CLI end to end with a stand-in for fzf.
+smoke: build
+	./scripts/smoke.sh ./pet

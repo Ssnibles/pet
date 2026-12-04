@@ -638,6 +638,13 @@ https://blog.saltedbrain.org/2018/12/converting-keep-to-pet-snippets.html
 5. push your changes: git push myfork
 6. create a new Pull Request
 
+Before opening a pull request, run:
+
+```
+make check   # vet, lint and unit tests
+make smoke   # the CLI end to end, no fzf or terminal needed
+```
+
 - see [GitHub and Go: forking, pull requests, and go-getting](http://blog.campoy.cat/2014/03/github-and-go-forking-pull-requests-and.html)
 
 ----
