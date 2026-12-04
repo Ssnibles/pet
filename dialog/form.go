@@ -94,10 +94,10 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			m.done = true
 			return m, tea.Quit
-		case "tab", "down":
+		case "tab", "down", "ctrl+j":
 			m.move(1)
 			return m, nil
-		case "shift+tab", "up":
+		case "shift+tab", "up", "ctrl+k":
 			m.move(-1)
 			return m, nil
 		case "left":
@@ -147,7 +147,8 @@ func (m *form) View() string {
 	}
 
 	b.WriteString("\n\n")
-	b.WriteString(helpStyle.Render("tab next  shift+tab previous  enter run  esc cancel"))
+	b.WriteString(helpStyle.Render(
+		"tab or ctrl+j next  shift+tab or ctrl+k previous  enter run  esc cancel"))
 	b.WriteString("\n")
 
 	return b.String()

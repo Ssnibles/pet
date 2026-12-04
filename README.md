@@ -109,8 +109,8 @@ The parameter form takes:
 
 | Key | Action |
 | --- | --- |
-| `tab`, `down` | next parameter |
-| `shift+tab`, `up` | previous parameter |
+| `tab`, `down`, `ctrl+j` | next parameter |
+| `shift+tab`, `up`, `ctrl+k` | previous parameter |
 | `left`, `right` | cycle through the default values of a parameter that has several |
 | `enter` | run the command |
 | `esc`, `ctrl+c` | cancel |

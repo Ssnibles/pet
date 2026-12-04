@@ -19,6 +19,10 @@ func key(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyShiftTab}
 	case "enter":
 		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "ctrl+j":
+		return tea.KeyMsg{Type: tea.KeyCtrlJ}
+	case "ctrl+k":
+		return tea.KeyMsg{Type: tea.KeyCtrlK}
 	case "esc":
 		return tea.KeyMsg{Type: tea.KeyEsc}
 	case "up":
@@ -126,6 +130,25 @@ func TestFormEnterSubmits(t *testing.T) {
 	assert.True(t, m.done)
 	assert.False(t, m.cancel)
 	assert.Equal(t, []Parameter{{"a", "x"}, {"b", "y"}}, m.collect())
+}
+
+func TestFormMoveFocusWithControlKeys(t *testing.T) {
+	m := newForm("echo <a> <b> <c>", ParseParams("echo <a> <b> <c>"), 0)
+
+	m = press(m, "ctrl+j")
+	assert.Equal(t, 1, m.focus)
+
+	m = press(m, "ctrl+j")
+	assert.Equal(t, 2, m.focus)
+
+	m = press(m, "ctrl+j")
+	assert.Equal(t, 0, m.focus, "ctrl+j wraps around")
+
+	m = press(m, "ctrl+k")
+	assert.Equal(t, 2, m.focus, "ctrl+k wraps backwards")
+
+	m = press(m, "ctrl+k")
+	assert.Equal(t, 1, m.focus)
 }
 
 func TestFormCancel(t *testing.T) {
