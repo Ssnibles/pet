@@ -58,6 +58,7 @@ You can use variables (`<param>` or `<param=default_value>` ) in snippets.
   - [Debian, Ubuntu](#debian-ubuntu)
   - [Archlinux](#archlinux)
   - [Build](#build)
+  - [Nix](#nix)
 - [Migration](#migration)
 - [Contribute](#contribute)
 
@@ -630,6 +631,32 @@ cd pet
 make install
 ```
 
+## Nix
+The flake builds pet, runs the test suite and gives you a development shell.
+
+```
+nix run github:knqyf263/pet            # run pet without installing
+nix profile install github:knqyf263/pet   # install it
+```
+
+From a checkout:
+
+| Command | Does |
+| --- | --- |
+| `nix build` | build `./result/bin/pet`, unit tests run as part of the build |
+| `nix run . -- search` | run the built binary |
+| `nix develop` | shell with the Go toolchain, golangci-lint, gofumpt, govulncheck, goreleaser, gopls and fzf |
+| `nix flake check` | build, unit tests, gofumpt formatting and the end to end smoke script |
+| `nix run .#test` | `make test` |
+| `nix run .#lint` | `make lint` |
+| `nix run .#check` | `make check` |
+| `nix run .#build` | `make build` |
+| `nix run .#smoke` | `make smoke` |
+| `nix fmt` | format every `.nix` file |
+
+The `nix run .#<target>` apps run the matching make target in the current
+directory, so they work without entering the dev shell.
+
 # Migration
 ## From Keep
 https://blog.saltedbrain.org/2018/12/converting-keep-to-pet-snippets.html
@@ -649,6 +676,9 @@ Before opening a pull request, run:
 make check   # vet, lint and unit tests
 make smoke   # the CLI end to end, no fzf or terminal needed
 ```
+
+With Nix the toolchain comes from the flake: `nix develop` and run the same
+targets, or `nix flake check` for everything at once.
 
 - see [GitHub and Go: forking, pull requests, and go-getting](http://blog.campoy.cat/2014/03/github-and-go-forking-pull-requests-and.html)
 

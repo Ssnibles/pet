@@ -34,8 +34,8 @@ vendor/
 pet
 dist/
 
-# Tools and nix
-flake.nix
-flake.lock
+# Nix
+result
+result-*
 .direnv
 .envrc
