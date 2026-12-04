@@ -109,6 +109,10 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if len(m.fields) == 0 {
+		return m, nil
+	}
+
 	var cmd tea.Cmd
 	m.fields[m.focus].input, cmd = m.fields[m.focus].input.Update(msg)
 	return m, cmd

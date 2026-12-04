@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -176,4 +177,13 @@ func TestRunNeedsATerminal(t *testing.T) {
 
 	_, err = Run("echo <a>", ParseParams("echo <a>"), in, io.Discard)
 	assert.ErrorContains(t, err, "needs a terminal")
+}
+
+func TestFormIgnoresMessagesWithoutFields(t *testing.T) {
+	m := newForm("echo hi", nil, 0)
+	assert.NotPanics(t, func() {
+		next, _ := m.Update(cursor.BlinkMsg{})
+		next, _ = next.Update(tea.WindowSizeMsg{Width: 80})
+		next.(*form).View()
+	})
 }
