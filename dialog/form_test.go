@@ -9,7 +9,9 @@ import (
 
 	"github.com/charmbracelet/bubbles/cursor"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -229,10 +231,23 @@ func TestFormPreviewFollowsOptionCycling(t *testing.T) {
 
 func TestFormPreviewShowsEmptyValues(t *testing.T) {
 	m := testForm(`find <path=.> -iname "<name>*_test.go"`, 60)
-	assert.Contains(t, stripANSI(m.View()), `find . -iname "*_test.go"`)
+	assert.Contains(t, stripANSI(m.View()), `find . -iname "<name>*_test.go"`)
 
 	m = press(m, "tab", "m", "a", "i", "n")
 	assert.Contains(t, stripANSI(m.View()), `find . -iname "main*_test.go"`)
+}
+
+func TestFormPreviewPlaceholderIsStyled(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	m := testForm("echo <a> <b=2>", 40)
+	view := m.View()
+
+	assert.Contains(t, view, "\x1b[38;5;212m<a>\x1b[0m", "the empty parameter stands out")
+	assert.NotContains(t, view, "\x1b[38;5;212m<b>", "a filled one does not")
+	assert.Contains(t, stripANSI(view), "echo <a> 2")
 }
 
 func TestFormPreviewWrapsLongCommands(t *testing.T) {

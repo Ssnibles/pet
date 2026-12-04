@@ -121,6 +121,14 @@ rebuilt from the values you type, so you can check the result before running
 it. A long command wraps, and one that would not fit the terminal is cut off
 with `...`.
 
+A parameter with no value yet shows its name in angle brackets, in the
+highlight colour, so the gaps in the command are obvious:
+
+```
+Search: find a Go file by name
+find <path> -iname "<name>*_test.go"
+```
+
 # Examples
 Some examples are shown below.
 

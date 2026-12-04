@@ -42,8 +42,15 @@ func ParseParams(command string) []Parameter {
 	return params
 }
 
-// Fill replaces every placeholder in command with the matching value.
+// Fill replaces every placeholder in command with the matching value. An
+// unfilled parameter becomes an empty string.
 func Fill(command string, params []Parameter) string {
+	return fill(command, params, func(string) string { return "" })
+}
+
+// fill replaces every placeholder with the value from params, or with
+// missing(name) when the parameter has no value.
+func fill(command string, params []Parameter, missing func(name string) string) string {
 	values := make(map[string]string, len(params))
 	for _, p := range params {
 		values[p.Name] = p.Value
@@ -51,7 +58,10 @@ func Fill(command string, params []Parameter) string {
 
 	return parameterRegex.ReplaceAllStringFunc(command, func(match string) string {
 		name, _, _ := strings.Cut(match[1:len(match)-1], "=")
-		return values[name]
+		if value := values[name]; value != "" {
+			return value
+		}
+		return missing(name)
 	})
 }
 

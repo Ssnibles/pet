@@ -18,9 +18,10 @@ import (
 var ErrCanceled = errors.New("canceled")
 
 var (
-	titleStyle   = lipgloss.NewStyle().Bold(true)
-	focusedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
-	dimStyle     = lipgloss.NewStyle().Faint(true)
+	titleStyle       = lipgloss.NewStyle().Bold(true)
+	focusedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
+	placeholderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212"))
+	dimStyle         = lipgloss.NewStyle().Faint(true)
 )
 
 const (
@@ -157,17 +158,22 @@ func (m *form) View() string {
 	return strings.Join(lines, "\n")
 }
 
-// previewLines renders the command with the values typed so far. It wraps, and
-// stops before the form would grow past the terminal.
+// previewLines renders the command with the values typed so far, showing the
+// name of any parameter that is still empty. It wraps, and stops before the
+// form would grow past the terminal.
 func (m *form) previewLines() []string {
-	wrapped := strings.Split(wrap(Fill(m.content.Command, m.collect()), m.width), "\n")
+	preview := fill(m.content.Command, m.collect(), func(name string) string {
+		return placeholderStyle.Render("<" + name + ">")
+	})
+	wrapped := strings.Split(wrap(preview, m.width), "\n")
 
 	limit := max(m.height-10, 3)
 	if len(wrapped) <= limit {
 		return wrapped
 	}
 
-	last := runewidth.Truncate(wrapped[limit-1], max(m.width-3, 1), "")
+	// Truncating has to go through lipgloss to keep the styling intact.
+	last := lipgloss.NewStyle().MaxWidth(max(m.width-3, 1)).Render(wrapped[limit-1])
 	return append(wrapped[:limit-1], last+"...")
 }
 
