@@ -100,7 +100,7 @@ func filter(options []string, tag string, raw bool) (commands []string, err erro
 // selectFile returns a snippet file path from the list of snippets
 // options are simply the list of arguments to pass to the select command (ex. --query for fzf)
 // tag is used to filter the list of snippets by the tag field in the snippet
-func selectFile(options []string, tag string) (snippetFile path.AbsolutePath, err error) {
+func selectFile(options []string, tag string) (snippetFile string, err error) {
 	var snippets snippet.Snippets
 	if err := snippets.Load(true); err != nil {
 		return snippetFile, fmt.Errorf("load snippet failed: %v", err)
@@ -145,20 +145,20 @@ func selectFile(options []string, tag string) (snippetFile path.AbsolutePath, er
 		config.Conf.General.SelectCmd, strings.Join(options, " "))
 	err = run(selectCmd, strings.NewReader(text), &buf)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	// Parse the selected line and return the corresponding snippet file
 	// We might have multiple lines selected, but we only care about the first one
 	lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
 	if len(lines) == 0 {
-		return nil, errors.New("no snippet file selected")
+		return "", errors.New("no snippet file selected")
 	}
 
 	snippetInfo := snippetTexts[lines[0]]
-	snippetFile, err = path.NewAbsolutePath(snippetInfo.Filename)
+	snippetFile, err = path.Expand(snippetInfo.Filename)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	return snippetFile, nil
 }

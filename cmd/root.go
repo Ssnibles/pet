@@ -80,7 +80,7 @@ func initConfig() {
 		configFile = filepath.Join(dir, "config.toml")
 	}
 
-	absPath, err := path.NewAbsolutePath(configFile)
+	absPath, err := path.Expand(configFile)
 	if err != nil {
 		panic(err)
 	}

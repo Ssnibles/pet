@@ -24,7 +24,7 @@ type Snippet struct {
 }
 
 // AutoSync syncs snippets automatically
-func AutoSync(filePath path.AbsolutePath) error {
+func AutoSync(filePath string) error {
 	client, err := NewSyncClient()
 	if err != nil {
 		return errors.Wrap(err, "Failed to initialize API client")
@@ -35,7 +35,7 @@ func AutoSync(filePath path.AbsolutePath) error {
 		return err
 	}
 
-	fi, err := os.Stat(filePath.Get())
+	fi, err := os.Stat(filePath)
 	if os.IsNotExist(err) || fi.Size() == 0 {
 		return download(snippet.Content)
 	} else if err != nil {
@@ -118,13 +118,13 @@ func download(content string) error {
 	}
 
 	fmt.Println("Download success")
-	absPath, err := path.NewAbsolutePath(config.Conf.General.SnippetFile)
+	absPath, err := path.Expand(config.Conf.General.SnippetFile)
 	if err != nil {
 		return err
 	}
 
 	return os.WriteFile(
-		absPath.Get(),
+		absPath,
 		[]byte(content),
 		os.ModePerm,
 	)

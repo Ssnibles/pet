@@ -32,13 +32,13 @@ func (snippets *Snippets) Load(includeDirs bool) error {
 
 	// Load snippets from the main snippet file
 	snippetFilePath := config.Conf.General.SnippetFile
-	absSnippetFilePath, err := path.NewAbsolutePath(snippetFilePath)
+	absSnippetFilePath, err := path.Expand(snippetFilePath)
 	if err != nil {
 		return err
 	}
 
-	if _, err := os.Stat(absSnippetFilePath.Get()); err == nil {
-		snippetFiles = append(snippetFiles, snippetFilePath)
+	if _, err := os.Stat(absSnippetFilePath); err == nil {
+		snippetFiles = append(snippetFiles, absSnippetFilePath)
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("failed to load snippet file. %v", err)
 	} else {
@@ -52,12 +52,12 @@ if you only want to provide snippetdirs instead`,
 
 	if includeDirs {
 		for _, dir := range config.Conf.General.SnippetDirs {
-			absDir, err := path.NewAbsolutePath(dir)
+			absDir, err := path.Expand(dir)
 			if err != nil {
 				return err
 			}
 
-			if _, err := os.Stat(absDir.Get()); err != nil {
+			if _, err := os.Stat(absDir); err != nil {
 				if os.IsNotExist(err) {
 					return fmt.Errorf("snippet directory not found. %s", dir)
 				}
@@ -68,12 +68,12 @@ if you only want to provide snippetdirs instead`,
 
 	// Read files and load snippets
 	for _, file := range snippetFiles {
-		absFile, err := path.NewAbsolutePath(file)
+		absFile, err := path.Expand(file)
 		if err != nil {
 			return err
 		}
 
-		f, err := os.ReadFile(absFile.Get())
+		f, err := os.ReadFile(absFile)
 		if err != nil {
 			return fmt.Errorf("failed to load snippet file. %v", err)
 		}
@@ -109,21 +109,21 @@ func (snippets *Snippets) Save() error {
 
 	// Save all snippet files
 	for file, snippets := range snippetFiles {
-		absFilePath, err := path.NewAbsolutePath(file)
+		absFilePath, err := path.Expand(file)
 		if err != nil {
-			return fmt.Errorf("failed to save snippet file. err: %s", err)
+			return fmt.Errorf("save snippet file: %w", err)
 		}
 
 		// Overwrite snippet file with snippets
-		f, err := os.Create(absFilePath.Get())
+		f, err := os.Create(absFilePath)
 		if err != nil {
-			return fmt.Errorf("failed to save snippet file. err: %s", err)
+			return fmt.Errorf("create snippet file: %w", err)
 		}
 		defer f.Close()
 
 		err = toml.NewEncoder(f).Encode(Snippets{Snippets: snippets})
 		if err != nil {
-			return fmt.Errorf("failed to encode snippets while saving snippet file. err: %s", err)
+			return fmt.Errorf("encode snippet file: %w", err)
 		}
 	}
 

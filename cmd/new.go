@@ -156,7 +156,7 @@ func createAndEditSnippet(newSnippet snippet.SnippetInfo, snippets snippet.Snipp
 
 	// Open snippet for editing
 	snippetFile := config.Conf.General.SnippetFile
-	snippetFilePath, err := path.NewAbsolutePath(snippetFile)
+	snippetFilePath, err := path.Expand(snippetFile)
 	if err != nil {
 		return err
 	}
@@ -176,12 +176,12 @@ func createAndEditSnippet(newSnippet snippet.SnippetInfo, snippets snippet.Snipp
 
 func countSnippetLines() int {
 	// Count lines in snippet file
-	path, err := path.NewAbsolutePath(config.Conf.General.SnippetFile)
+	snippetFilePath, err := path.Expand(config.Conf.General.SnippetFile)
 	if err != nil {
 		panic(fmt.Sprintf("Error getting snippet file path: %v", err.Error()))
 	}
 
-	f, err := os.Open(path.Get())
+	f, err := os.Open(snippetFilePath)
 	if err != nil {
 		panic("Snippet file must be specified - could not read snippet file.")
 	}
@@ -280,7 +280,7 @@ func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
 	}
 
 	if config.Conf.Gist.AutoSync {
-		filePath, err := path.NewAbsolutePath(filename)
+		filePath, err := path.Expand(filename)
 		if err != nil {
 			return err
 		}

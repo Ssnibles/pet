@@ -23,7 +23,7 @@ var editCmd = &cobra.Command{
 func edit(cmd *cobra.Command, args []string) (err error) {
 	flag := config.Flag
 	editor := config.Conf.General.Editor
-	snippetFilePath, err := path.NewAbsolutePath(config.Conf.General.SnippetFile)
+	snippetFilePath, err := path.Expand(config.Conf.General.SnippetFile)
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func edit(cmd *cobra.Command, args []string) (err error) {
 			return err
 		}
 	}
-	if snippetFilePath.Get() == "" {
+	if snippetFilePath == "" {
 		return errors.New("No snippet file selected")
 	}
 
@@ -64,8 +64,8 @@ func edit(cmd *cobra.Command, args []string) (err error) {
 	return nil
 }
 
-func fileContent(filePath path.AbsolutePath) string {
-	data, _ := os.ReadFile(filePath.Get())
+func fileContent(filePath string) string {
+	data, _ := os.ReadFile(filePath)
 	return string(data)
 }
 

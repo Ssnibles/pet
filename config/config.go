@@ -88,10 +88,10 @@ type FlagConfig struct {
 }
 
 // Load loads a config toml
-func (cfg *Config) Load(filePath path.AbsolutePath) error {
-	_, err := os.Stat(filePath.Get())
+func (cfg *Config) Load(filePath string) error {
+	_, err := os.Stat(filePath)
 	if err == nil {
-		f, err := os.ReadFile(filePath.Get())
+		f, err := os.ReadFile(filePath)
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func (cfg *Config) Load(filePath path.AbsolutePath) error {
 		return err
 	}
 
-	f, err := os.Create(filePath.Get())
+	f, err := os.Create(filePath)
 	if err != nil {
 		return err
 	}
@@ -169,12 +169,7 @@ func GetDefaultConfigDir() (dir string, err error) {
 	}
 
 	// Expand the path to its absolute form
-	fullPath, err := path.NewAbsolutePath(dir)
-	if err != nil {
-		return "", err
-	}
-
-	return fullPath.Get(), nil
+	return path.Expand(dir)
 }
 
 func isCommandAvailable(name string) bool {

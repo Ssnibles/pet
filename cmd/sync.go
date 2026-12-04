@@ -16,7 +16,10 @@ var syncCmd = &cobra.Command{
 }
 
 func sync(cmd *cobra.Command, args []string) (err error) {
-	filePath, err := path.NewAbsolutePath(config.Conf.General.SnippetFile)
+	filePath, err := path.Expand(config.Conf.General.SnippetFile)
+	if err != nil {
+		return err
+	}
 	return petSync.AutoSync(filePath)
 }
 

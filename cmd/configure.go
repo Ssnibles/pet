@@ -16,7 +16,7 @@ var configureCmd = &cobra.Command{
 
 func configure(cmd *cobra.Command, args []string) (err error) {
 	editor := config.Conf.General.Editor
-	configFilePath, err := path.NewAbsolutePath(configFile)
+	configFilePath, err := path.Expand(configFile)
 	if err != nil {
 		return err
 	}
