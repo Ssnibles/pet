@@ -19,7 +19,7 @@ const (
 	// DefaultFormat is the snippet display format used when none is set.
 	DefaultFormat = "[$description]: $command $tags"
 	// DefaultSelectCmd is the interactive picker pet ships with.
-	DefaultSelectCmd = "fzf --ansi --layout=reverse --border --height=90% --pointer=* --cycle --prompt=Snippets:"
+	DefaultSelectCmd = "fzf --ansi --layout=reverse --border --height=90% --pointer=* --cycle --no-scrollbar --prompt=Snippets:"
 	// DefaultRemoteFile is the file name used for remote snippets.
 	DefaultRemoteFile = "pet-snippet.toml"
 	// DefaultBackend is the sync backend used when none is set.
