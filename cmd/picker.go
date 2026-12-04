@@ -131,13 +131,13 @@ func renderLine(s snippet.SnippetInfo, format string, colour bool) string {
 
 // fillParams opens the parameter form. It reports false when the command has
 // no placeholders or when the user cancels.
-func fillParams(command string) (string, bool, error) {
+func fillParams(command string) (filled string, ok bool, err error) {
 	params := dialog.ParseParams(command)
 	if len(params) == 0 {
 		return "", false, nil
 	}
 
-	filled, err := dialog.Run(command, params, os.Stdin, os.Stderr)
+	filled, err = dialog.Run(command, params, os.Stdin, os.Stderr)
 	if errors.Is(err, dialog.ErrCanceled) {
 		return "", false, nil
 	}

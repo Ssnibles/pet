@@ -135,39 +135,51 @@ func TestNewClientSelectsBackend(t *testing.T) {
 	}{
 		{
 			name: "gist token from config",
-			cfg: &config.Config{General: config.General{Backend: "gist"},
-				Gist: config.Gist{AccessToken: "token"}},
+			cfg: &config.Config{
+				General: config.General{Backend: "gist"},
+				Gist:    config.Gist{AccessToken: "token"},
+			},
 		},
 		{
 			name: "gist token from environment",
-			cfg: &config.Config{General: config.General{Backend: ""},
-				Gist: config.Gist{AccessToken: ""}},
+			cfg: &config.Config{
+				General: config.General{Backend: ""},
+				Gist:    config.Gist{AccessToken: ""},
+			},
 			wantErr: "access token is empty",
 		},
 		{
 			name: "gitlab",
-			cfg: &config.Config{General: config.General{Backend: "gitlab"},
-				GitLab: config.GitLab{AccessToken: "token", ID: "12", Visibility: "private"}},
+			cfg: &config.Config{
+				General: config.General{Backend: "gitlab"},
+				GitLab:  config.GitLab{AccessToken: "token", ID: "12", Visibility: "private"},
+			},
 		},
 		{
 			name: "gitlab with a bad id",
-			cfg: &config.Config{General: config.General{Backend: "gitlab"},
-				GitLab: config.GitLab{AccessToken: "token", ID: "not-a-number"}},
+			cfg: &config.Config{
+				General: config.General{Backend: "gitlab"},
+				GitLab:  config.GitLab{AccessToken: "token", ID: "not-a-number"},
+			},
 			wantErr: "invalid GitLab snippet ID",
 		},
 		{
 			name: "ghe",
-			cfg: &config.Config{General: config.General{Backend: "ghe"},
+			cfg: &config.Config{
+				General: config.General{Backend: "ghe"},
 				GHEGist: config.GHEGist{
 					AccessToken: "token",
 					BaseUrl:     "https://ghe.example.com/api/v3",
 					UploadUrl:   "https://ghe.example.com/uploads",
-				}},
+				},
+			},
 		},
 		{
 			name: "ghe with bad urls",
-			cfg: &config.Config{General: config.General{Backend: "ghe"},
-				GHEGist: config.GHEGist{AccessToken: "token", BaseUrl: "not a url"}},
+			cfg: &config.Config{
+				General: config.General{Backend: "ghe"},
+				GHEGist: config.GHEGist{AccessToken: "token", BaseUrl: "not a url"},
+			},
 			wantErr: "invalid base_url",
 		},
 	}

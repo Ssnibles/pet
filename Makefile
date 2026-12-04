@@ -3,7 +3,12 @@
 	install \
 	build \
 	vet \
-	test
+	lint \
+	fmt \
+	test \
+	check
+
+GOFILES := $(shell git ls-files '*.go')
 
 dep:
 	go mod download
@@ -18,4 +23,14 @@ test:
 	go test ./...
 
 vet:
-	go vet
+	go vet ./...
+
+lint:
+	golangci-lint run
+
+fmt:
+	gofmt -l -w $(GOFILES)
+	golangci-lint fmt
+
+# check runs everything CI runs.
+check: vet lint test

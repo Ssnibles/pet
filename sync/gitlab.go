@@ -47,7 +47,7 @@ func NewGitLabClient(o GitLabOptions) (Client, error) {
 	}
 	if o.SkipSSL {
 		// Opt-in through skip_ssl, which exists for self-signed test hosts.
-		transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
+		transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // skip_ssl is an explicit opt-in for self-signed hosts
 		options = append(options, gitlab.WithHTTPClient(&http.Client{Transport: transport}))
 	}
 

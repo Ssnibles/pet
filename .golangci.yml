@@ -1,0 +1,49 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+    - whitespace
+  settings:
+    revive:
+      rules:
+        # The exported names describe themselves; a comment that only restates
+        # the name adds noise.
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # pet exists to open a file the user names and to run a command the user
+      # configures, so these taint checks fire on every intended code path.
+      - linters:
+          - gosec
+        text: "G204|G304|G703"
+      # Environment variable names read as credentials to gosec.
+      - linters:
+          - gosec
+        text: "G101"
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - bodyclose
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt

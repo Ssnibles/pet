@@ -143,7 +143,7 @@ func create(filePath string) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("create snippet file: %w", err)
 		}
-		f.Close()
+		_ = f.Close()
 	}
 
 	var buf bytes.Buffer

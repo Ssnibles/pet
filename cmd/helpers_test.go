@@ -50,9 +50,3 @@ func readSnippets(t *testing.T, file string) *snippet.Snippets {
 	require.NoError(t, err)
 	return list
 }
-
-func fileExists(t *testing.T, file string) bool {
-	t.Helper()
-	_, err := os.Stat(file)
-	return err == nil
-}

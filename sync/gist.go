@@ -164,7 +164,7 @@ func githubClient(token, baseURL, uploadURL string) (*github.Client, error) {
 		return nil, fmt.Errorf("invalid upload_url %q: %w", uploadURL, err)
 	}
 
-	client, err := github.NewEnterpriseClient(baseURL, uploadURL, httpClient)
+	client, err := github.NewClient(httpClient).WithEnterpriseURLs(baseURL, uploadURL)
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub Enterprise client: %w", err)
 	}

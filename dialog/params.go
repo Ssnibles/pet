@@ -13,7 +13,7 @@ type Parameter struct {
 
 // Parameter placeholders look like <name> or <name=default>. A trailing space
 // is rejected so that "<param='my >" is not treated as a placeholder.
-var parameterRegex = regexp.MustCompile(`<([^<>]*[^\s])>`)
+var parameterRegex = regexp.MustCompile(`<([^<>]*\S)>`)
 
 // Alternative defaults look like <name=|_a_|_b_|>.
 var multipleValuesRegex = regexp.MustCompile(`(\|_.*?_\|)`)

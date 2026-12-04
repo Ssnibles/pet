@@ -281,15 +281,15 @@ func writeFile(name string, data []byte) error {
 	defer os.Remove(tmp)
 
 	if err := f.Chmod(mode); err != nil {
-		f.Close()
+		_ = f.Close()
 		return fmt.Errorf("set permissions on %s: %w", tmp, err)
 	}
 	if _, err := f.Write(data); err != nil {
-		f.Close()
+		_ = f.Close()
 		return fmt.Errorf("write %s: %w", tmp, err)
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return fmt.Errorf("sync %s: %w", tmp, err)
 	}
 	if err := f.Close(); err != nil {
