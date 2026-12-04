@@ -18,10 +18,8 @@ import (
 var ErrCanceled = errors.New("canceled")
 
 var (
-	labelStyle   = lipgloss.NewStyle().Bold(true)
-	focusedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212"))
+	focusedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
 	dimStyle     = lipgloss.NewStyle().Faint(true)
-	helpStyle    = lipgloss.NewStyle().Faint(true)
 )
 
 const defaultWidth = 60
@@ -37,12 +35,14 @@ type field struct {
 
 // form is the bubbletea model for filling in snippet parameters.
 type form struct {
-	command string
-	fields  []field
-	focus   int
-	width   int
-	done    bool
-	cancel  bool
+	command     string
+	fields      []field
+	focus       int
+	width       int
+	labels      int
+	fieldsWidth int
+	done        bool
+	cancel      bool
 }
 
 func newForm(command string, params []Parameter, width int) *form {
@@ -52,6 +52,10 @@ func newForm(command string, params []Parameter, width int) *form {
 
 	f := &form{command: command, width: width}
 	for _, p := range params {
+		f.labels = max(f.labels, runewidth.StringWidth(p.Name))
+	}
+
+	for _, p := range params {
 		options := Options(p.Value)
 		value := p.Value
 		if len(options) > 0 {
@@ -60,13 +64,13 @@ func newForm(command string, params []Parameter, width int) *form {
 
 		input := textinput.New()
 		input.Prompt = ""
-		input.Width = width
 		input.SetValue(value)
 		input.CursorEnd()
 
 		f.fields = append(f.fields, field{name: p.Name, options: options, input: input})
 	}
 
+	f.resize(width)
 	if len(f.fields) > 0 {
 		f.fields[0].input.Focus()
 	}
@@ -119,50 +123,72 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *form) View() string {
-	var b strings.Builder
+	lines := []string{dimStyle.Render(
+		runewidth.Truncate(strings.ReplaceAll(m.command, "\n", `\n`), m.width, "..."))}
 
-	b.WriteString(labelStyle.Render("Command"))
-	b.WriteString("\n")
-	b.WriteString(dimStyle.Render(runewidth.Truncate(
-		strings.ReplaceAll(m.command, "\n", `\n`), m.width, "...")))
-
+	if len(m.fields) > 0 {
+		lines = append(lines, "")
+	}
 	for i := range m.fields {
-		f := &m.fields[i]
-
-		b.WriteString("\n\n")
-		label := f.name
-		if len(f.options) > 1 {
-			label += fmt.Sprintf("  (%d/%d, left/right to change)", f.option+1, len(f.options))
-		}
-
-		if i == m.focus {
-			b.WriteString(focusedStyle.Render(label))
-			b.WriteString("\n")
-			b.WriteString(f.input.View())
-			continue
-		}
-		b.WriteString(dimStyle.Render(label))
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(runewidth.Truncate(f.input.Value(), m.width, "...")))
+		lines = append(lines, m.fieldLine(i))
 	}
 
-	b.WriteString("\n\n")
-	b.WriteString(helpStyle.Render(
-		"tab or ctrl+j next  shift+tab or ctrl+k previous  enter run  esc cancel"))
-	b.WriteString("\n")
-
-	return b.String()
+	help := runewidth.Truncate(strings.Join(m.help(), "  "), m.width, "...")
+	lines = append(lines, "", dimStyle.Render(help))
+	return strings.Join(lines, "\n")
 }
 
-// resize keeps the inputs and the header inside the terminal.
+// fieldLine renders one parameter as "marker label value (n/m)".
+func (m *form) fieldLine(i int) string {
+	f := &m.fields[i]
+
+	marker, label := "  ", dimStyle
+	if i == m.focus {
+		marker, label = "> ", focusedStyle
+	}
+
+	value := f.input.View()
+	if i != m.focus {
+		value = dimStyle.Render(runewidth.Truncate(f.input.Value(), m.fieldsWidth, "..."))
+	}
+
+	line := marker + label.Render(padRight(f.name, m.labels)) + "  "
+	if counter := m.counter(i); counter != "" {
+		// The input pads its value to the full width, which would push the
+		// hint far to the right.
+		line += strings.TrimRight(value, " ") + dimStyle.Render("  "+counter)
+	} else {
+		line += value
+	}
+	return line
+}
+
+// help lists the keys that do something in this form.
+func (m *form) help() []string {
+	keys := []string{"tab/ctrl+j next", "enter run", "esc cancel"}
+	for i := range m.fields {
+		if len(m.fields[i].options) > 1 {
+			return append(keys, "left/right change")
+		}
+	}
+	return keys
+}
+
+func padRight(s string, width int) string {
+	if w := runewidth.StringWidth(s); w < width {
+		return s + strings.Repeat(" ", width-w)
+	}
+	return s
+}
+
+// resize keeps the values inside the terminal. The label column takes the rest.
 func (m *form) resize(width int) {
 	if width <= 0 {
 		return
 	}
+
 	m.width = width
-	for i := range m.fields {
-		m.fields[i].input.Width = width
-	}
+	m.updateWidths()
 }
 
 func (m *form) move(delta int) {
@@ -229,4 +255,22 @@ func Run(command string, params []Parameter, in io.Reader, out io.Writer) (strin
 	}
 
 	return Fill(command, m.collect()), nil
+}
+
+// updateWidths sizes the value area to what the terminal has left.
+func (m *form) updateWidths() {
+	// Two for the focus marker, two between label and value.
+	m.fieldsWidth = max(m.width-m.labels-4, 10)
+	for i := range m.fields {
+		m.fields[i].input.Width = m.fieldsWidth
+	}
+}
+
+// counter returns the "(n/m)" hint of a field with several defaults.
+func (m *form) counter(i int) string {
+	f := &m.fields[i]
+	if len(f.options) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("(%d/%d)", f.option+1, len(f.options))
 }

@@ -429,6 +429,20 @@ pet configure
 pet search --color
 ```
 
+Example3: Less chrome, more room for snippets
+
+```
+pet configure
+[General]
+...
+  selectcmd = "fzf --ansi --layout=reverse --height=100% --border=none --no-scrollbar"
+...
+```
+
+`--height=100%` uses the whole terminal, `--border=none` gives back the two
+rows and columns the frame takes, and `--no-scrollbar` gives back one more
+column.
+
 The list of snippets is drawn by the selector command, not by pet, so its keys
 are the selector's. `fzf` already binds `ctrl+j`, `ctrl+n` and `down` to move
 down, and `ctrl+k`, `ctrl+p` and `up` to move up. Change them with `--bind` in

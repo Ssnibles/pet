@@ -3,6 +3,8 @@ package dialog
 import (
 	"io"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/cursor"
@@ -10,6 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+
+// stripANSI removes styling, which lipgloss drops when not on a terminal.
+func stripANSI(s string) string {
+	return ansiPattern.ReplaceAllString(s, "")
+}
 
 func key(s string) tea.KeyMsg {
 	switch s {
@@ -163,28 +172,66 @@ func TestFormCancel(t *testing.T) {
 }
 
 func TestFormResize(t *testing.T) {
-	m := newForm("echo <a>", ParseParams("echo <a>"), 0)
+	m := newForm("echo <branch>", ParseParams("echo <branch>"), 0)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = next.(*form)
 
 	assert.Equal(t, 120, m.width)
-	assert.Equal(t, 120, m.fields[0].input.Width)
+	// The value area is the terminal width minus the marker and the label column.
+	assert.Equal(t, 120-len("branch")-4, m.fields[0].input.Width)
 
 	next, _ = m.Update(tea.WindowSizeMsg{Width: 0})
 	assert.Equal(t, 120, next.(*form).width, "a zero width is ignored")
 }
 
+func TestFormNarrowTerminalKeepsSpaceForTheValue(t *testing.T) {
+	m := newForm("echo <a>", ParseParams("echo <a>"), 8)
+	assert.GreaterOrEqual(t, m.fields[0].input.Width, 10)
+}
+
 func TestFormView(t *testing.T) {
 	m := newForm("echo <branch=main> <who=|_alice_||_bob_|>",
-		ParseParams("echo <branch=main> <who=|_alice_||_bob_|>"), 0)
+		ParseParams("echo <branch=main> <who=|_alice_||_bob_|>"), 70)
 
-	view := m.View()
-	assert.Contains(t, view, "Command")
-	assert.Contains(t, view, "echo <branch=main> <who=|_alice_||_bob_|>")
-	assert.Contains(t, view, "branch")
-	assert.Contains(t, view, "who")
-	assert.Contains(t, view, "1/2, left/right to change")
-	assert.Contains(t, view, "esc cancel")
+	plain := stripANSI(m.View())
+	assert.Contains(t, plain, "echo <branch=main> <who=|_alice_||_bob_|>")
+	assert.Contains(t, plain, "> branch  main")
+	assert.Contains(t, plain, "  who     alice  (1/2)")
+	assert.Contains(t, plain, "left/right change")
+	assert.Contains(t, plain, "esc cancel")
+	assert.NotContains(t, plain, "Command")
+}
+
+func TestFormViewHasOneLinePerParameter(t *testing.T) {
+	m := newForm("kubectl <verb=get> <kind=pods> <name=|_web_||_api_|>",
+		ParseParams("kubectl <verb=get> <kind=pods> <name=|_web_||_api_|>"), 80)
+
+	// command, blank, three parameters, blank, help
+	assert.Equal(t, 7, strings.Count(m.View(), "\n")+1)
+}
+
+func TestFormViewHidesOptionHintWithoutDefaults(t *testing.T) {
+	m := newForm("echo <a> <b>", ParseParams("echo <a> <b>"), 80)
+	assert.NotContains(t, m.View(), "left/right change")
+	assert.NotContains(t, m.View(), "(")
+}
+
+func TestFormViewMovesTheMarker(t *testing.T) {
+	m := newForm("echo <a=1> <b=2>", ParseParams("echo <a=1> <b=2>"), 60)
+	assert.Contains(t, stripANSI(m.View()), "> a  1")
+	assert.Contains(t, stripANSI(m.View()), "  b  2")
+
+	m = press(m, "tab")
+	assert.Contains(t, stripANSI(m.View()), "  a  1")
+	assert.Contains(t, stripANSI(m.View()), "> b  2")
+}
+
+func TestFormViewCounterFollowsTheValue(t *testing.T) {
+	m := newForm("echo <x=|_one_||_two_|>", ParseParams("echo <x=|_one_||_two_|>"), 60)
+	assert.Contains(t, stripANSI(m.View()), "> x  one  (1/2)")
+
+	m = press(m, "right")
+	assert.Contains(t, stripANSI(m.View()), "> x  two  (2/2)")
 }
 
 func TestFormViewEscapesNewlines(t *testing.T) {
