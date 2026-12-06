@@ -130,6 +130,7 @@ func (p picker) show(list *snippet.Snippets, hints formHints) (snippetpicker.Res
 	return p.choose(list.Snippets, snippetpicker.Options{
 		Query:      p.options.flags.query,
 		Color:      p.options.flags.color || p.options.config.General.Color,
+		Theme:      p.options.config.Theme,
 		EnterHint:  hints.enter,
 		InsertHint: hints.insert,
 		In:         os.Stdin,
@@ -145,6 +146,7 @@ func (o *options) fillParams(s snippet.SnippetInfo, params []dialog.Parameter, h
 		Command:     s.Command,
 		EnterHint:   hints.enter,
 		InsertHint:  hints.insert,
+		Theme:       o.config.Theme,
 	}
 	result, err := dialog.Run(content, params, os.Stdin, os.Stderr)
 	if errors.Is(err, dialog.ErrCanceled) {

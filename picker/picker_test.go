@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	fzfUtil "github.com/junegunn/fzf/src/util"
 	"github.com/knqyf263/pet/snippet"
+	"github.com/knqyf263/pet/theme"
 	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -219,21 +220,26 @@ func TestPreviewFollowsTheList(t *testing.T) {
 	m.resize(80, 24)
 
 	lines := strings.Split(m.View(), "\n")
-	require.GreaterOrEqual(t, len(lines), 7)
+	require.GreaterOrEqual(t, len(lines), 9)
 	assert.Contains(t, ansi.Strip(lines[0]), "1/1", "the match count is in the search line")
 	assert.Contains(t, ansi.Strip(lines[1]), "─", "the search field has a divider")
-	assert.Contains(t, ansi.Strip(lines[2]), "Description")
-	assert.Contains(t, ansi.Strip(lines[3]), "echo one", "the first row is the snippet")
-	assert.Contains(t, ansi.Strip(lines[4]), "─", "the preview starts right below the list")
-	assert.Contains(t, ansi.Strip(lines[5]), "echo one")
-	assert.Contains(t, ansi.Strip(lines[6]), "enter", "the status line follows the preview")
+	assert.Equal(t, "", strings.TrimSpace(ansi.Strip(lines[2])), "the list has room to breathe")
+	assert.Contains(t, ansi.Strip(lines[3]), "DESCRIPTION")
+	assert.Contains(t, ansi.Strip(lines[4]), "echo one", "the first row is the snippet")
+
+	view := ansi.Strip(m.View())
+	label := strings.Index(view, previewLabel)
+	preview := strings.LastIndex(view, "echo one")
+	status := strings.Index(view, "enter")
+	assert.Greater(t, preview, label, "the preview follows its label")
+	assert.Less(t, preview, status, "the status line follows the preview")
 }
 
 func TestDividerUsesLineCharacters(t *testing.T) {
 	assert.Equal(t, strings.Repeat("─", 5), divider(5), "the divider is unstyled")
 }
 
-func TestSelectedRowKeepsColumnSeparatorsUnstyled(t *testing.T) {
+func TestSelectedRowUsesABand(t *testing.T) {
 	previous := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
@@ -241,10 +247,11 @@ func TestSelectedRowKeepsColumnSeparatorsUnstyled(t *testing.T) {
 	m := testModel(t, Options{})
 	row := m.row(0, 80)
 
-	assert.Contains(t, row, "\x1b[0m │ \x1b[")
+	assert.Contains(t, row, "48;5;237m", "the cursor row has a background")
+	assert.Contains(t, row, cursorBar, "the cursor row has an accent bar")
 }
 
-func TestHeaderKeepsColumnSeparatorUnstyled(t *testing.T) {
+func TestHeaderIsMuted(t *testing.T) {
 	previous := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
@@ -252,7 +259,8 @@ func TestHeaderKeepsColumnSeparatorUnstyled(t *testing.T) {
 	m := testModel(t, Options{})
 	header := m.headerLine(80)
 
-	assert.Contains(t, header, "\x1b[0m │ \x1b[")
+	assert.Contains(t, header, "\x1b[38;5;245m")
+	assert.NotContains(t, header, cursorBar, "the header has no cursor bar")
 }
 
 func TestHeaderAlignsWithRows(t *testing.T) {
@@ -266,8 +274,16 @@ func TestHeaderAlignsWithRows(t *testing.T) {
 
 	header := ansi.Strip(m.headerLine(80))
 	row := ansi.Strip(m.row(0, 80))
-	assert.Equal(t, strings.Index(header, "Description"), strings.Index(row, "one"))
-	assert.Equal(t, strings.Index(header, "│"), strings.Index(row, "│"))
+	assert.Equal(t, columnOf(t, header, "DESCRIPTION"), columnOf(t, row, "one"))
+	assert.Equal(t, columnOf(t, header, "COMMAND"), columnOf(t, row, "echo one"))
+}
+
+// columnOf returns the screen column where text starts, not its byte offset.
+func columnOf(t *testing.T, line, text string) int {
+	t.Helper()
+	index := strings.Index(line, text)
+	require.GreaterOrEqual(t, index, 0, "%q is not in %q", text, line)
+	return ansi.StringWidth(line[:index])
 }
 
 func TestPreviewStylesParameters(t *testing.T) {
@@ -280,8 +296,8 @@ func TestPreviewStylesParameters(t *testing.T) {
 	m.resize(80, 24)
 
 	view := m.View()
-	assert.Contains(t, view, "\x1b[38;5;212m<name>\x1b[0m")
-	assert.Contains(t, view, "\x1b[38;5;212m<path=/tmp>\x1b[0m")
+	assert.Contains(t, view, "\x1b[1;38;5;212m<name>\x1b[0m")
+	assert.Contains(t, view, "\x1b[1;38;5;212m<path=/tmp>\x1b[0m")
 }
 
 func TestViewShowsMultilineCommands(t *testing.T) {
@@ -349,10 +365,10 @@ func TestHeaderNamesTheColumns(t *testing.T) {
 	m := testModel(t, Options{})
 	header := ansi.Strip(m.headerLine(80))
 
-	assert.Contains(t, header, "Description")
-	assert.Contains(t, header, "Command")
+	assert.Contains(t, header, "DESCRIPTION")
+	assert.Contains(t, header, "COMMAND")
 	assert.NotContains(t, header, "Tags", "tags are shown in the preview")
-	assert.Contains(t, header, "│", "the columns are separated by a line")
+	assert.NotContains(t, header, "│", "the columns are separated by a gap")
 }
 
 func TestTagsAppearBelowTheCommand(t *testing.T) {
@@ -366,7 +382,54 @@ func TestTagsAppearBelowTheCommand(t *testing.T) {
 
 	lines := m.previewLines(m.previewHeight(), 80)
 	require.NotEmpty(t, lines)
-	assert.Contains(t, ansi.Strip(lines[len(lines)-1]), "#git #vcs")
+	assert.Contains(t, ansi.Strip(lines[len(lines)-1]), "#git  #vcs")
+}
+
+func TestUnselectedRowUsesTheColumnColours(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	m := testModel(t, Options{Color: true})
+	row := m.row(1, 80)
+
+	assert.Contains(t, row, "\x1b[38;5;245m", "the description uses its colour")
+	_, command, found := strings.Cut(row, "\x1b[0m")
+	require.True(t, found)
+	assert.Contains(t, command, "\x1b[38;5;252m", "the command uses its own colour")
+}
+
+func TestColorOffLeavesTheRowsPlain(t *testing.T) {
+	m := testModel(t, Options{})
+
+	assert.NotContains(t, m.row(1, 80), "\x1b[", "no colour when color is off")
+}
+
+func TestThemeColoursEverySurface(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{
+		{Description: "one", Command: "echo <a>", Tag: []string{"tag"}},
+		{Description: "two", Command: "ls"},
+	}
+	m := newModel(list, Options{Color: true, Theme: theme.Theme{
+		Accent: "45", Text: "46", Description: "47", Command: "48",
+		Tag: "49", Muted: "50", Dim: "51", Selection: "52",
+	}})
+	m.resize(80, 24)
+	view := m.View()
+
+	assert.Contains(t, view, "\x1b[1;38;5;45mSnippets> ", "the prompt uses the accent")
+	assert.Contains(t, view, "\x1b[38;5;51m─", "the divider uses dim")
+	assert.Contains(t, view, "\x1b[38;5;50mDESCRIPTION", "the header uses muted")
+	assert.Contains(t, view, "\x1b[38;5;47mtwo", "the description uses its colour")
+	assert.Contains(t, view, "\x1b[38;5;48mls", "the command uses its colour")
+	assert.Contains(t, view, "\x1b[1;38;5;45m<a>", "the placeholder uses the accent")
+	assert.Contains(t, view, "\x1b[38;5;49m#tag", "the tags use their colour")
+	assert.Contains(t, view, "\x1b[38;5;46menter", "the key hints use the text colour")
+	assert.Contains(t, view, "38;5;46;48;5;52m", "the cursor row uses the selection colours")
 }
 
 func TestRowSplitsTheColumns(t *testing.T) {
@@ -382,6 +445,33 @@ func TestRowSplitsTheColumns(t *testing.T) {
 	assert.Contains(t, row, "show repo")
 	assert.Contains(t, row, "git status --short")
 	assert.NotContains(t, row, "#git", "tags belong to the preview")
-	assert.Contains(t, row, "│", "the columns are separated by a line")
+	assert.NotContains(t, row, "│", "the columns are separated by a gap")
 	assert.Less(t, strings.Index(row, "show repo"), strings.Index(row, "git status --short"))
+}
+
+func TestStatusLineDropsHintsThatDoNotFit(t *testing.T) {
+	m := testModel(t, Options{})
+
+	wide := ansi.Strip(m.statusLine(80))
+	assert.Contains(t, wide, "alt+enter")
+
+	narrow := ansi.Strip(m.statusLine(40))
+	assert.Contains(t, narrow, "enter select", "the main action stays")
+	assert.Contains(t, narrow, "esc cancel", "the escape hatch stays")
+	assert.NotContains(t, narrow, "alt+enter", "the rare keys go first")
+	assert.LessOrEqual(t, ansi.StringWidth(m.statusLine(40)), 40)
+}
+
+func TestFilterIsCaseInsensitiveInTheSnippetText(t *testing.T) {
+	list := []snippet.SnippetInfo{{
+		Description: "Search TODO/FIXME excluding .git",
+		Command:     "rg -n --hidden '<query=TODO|FIXME>' '<path=.>'",
+	}}
+	m := newModel(list, Options{})
+	m.resize(80, 24)
+
+	for _, query := range []string{"todo", "TODO", "fixme", "FiXmE"} {
+		setQuery(m, query)
+		assert.NotEmpty(t, m.matches, "query %q finds the snippet", query)
+	}
 }

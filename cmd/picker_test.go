@@ -7,6 +7,7 @@ import (
 
 	snippetpicker "github.com/knqyf263/pet/picker"
 	"github.com/knqyf263/pet/snippet"
+	"github.com/knqyf263/pet/theme"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -138,11 +139,13 @@ func TestPickerReceivesTheQueryAndHints(t *testing.T) {
 	}, snippet.SnippetInfo{Description: "one", Command: "cmd"})
 	o.flags.query = "two words"
 	o.flags.color = true
+	o.config.Theme = theme.Theme{Accent: "45"}
 
 	_, err := o.picker().selected(true, copyHints)
 	require.NoError(t, err)
 	assert.Equal(t, "two words", got.Query)
 	assert.True(t, got.Color)
+	assert.Equal(t, "45", got.Theme.Accent, "the configured colours reach the picker")
 	assert.Equal(t, "copy", got.EnterHint)
 	assert.Equal(t, "print", got.InsertHint)
 }

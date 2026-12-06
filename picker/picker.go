@@ -17,29 +17,22 @@ import (
 	fzfUtil "github.com/junegunn/fzf/src/util"
 	"github.com/knqyf263/pet/dialog"
 	"github.com/knqyf263/pet/snippet"
+	"github.com/knqyf263/pet/theme"
+	"github.com/knqyf263/pet/wrap"
 	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
-)
-
-var (
-	promptStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
-	cursorStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
-	markStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
-	selectedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
-	dimStyle         = lipgloss.NewStyle().Faint(true)
-	descriptionStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
-	commandStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	tagStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("44"))
-	// Same pink as the parameter form's empty placeholders.
-	placeholderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212"))
 )
 
 const (
 	defaultWidth        = 80
 	defaultHeight       = 24
-	columnSeparator     = " │ "
+	columnGap           = "  "
+	gutterWidth         = 3
+	cursorBar           = "▌"
+	markDot             = "●"
+	previewLabel        = "Preview"
 	minCommandWidth     = 8
-	minDescriptionWidth = len("Description")
+	minDescriptionWidth = len("DESCRIPTION")
 )
 
 // Options controls what the picker shows and where it reads and writes.
@@ -48,6 +41,8 @@ type Options struct {
 	Query string
 	// Color enables colour for the description, command and tags.
 	Color bool
+	// Theme is the colour palette. The zero value uses the default palette.
+	Theme theme.Theme
 	// EnterHint and InsertHint label the two ways to leave the picker.
 	EnterHint  string
 	InsertHint string
@@ -82,6 +77,7 @@ type model struct {
 	slab    *fzfUtil.Slab
 	input   textinput.Model
 	opts    Options
+	styles  theme.Styles
 
 	cursor int
 	offset int
@@ -146,6 +142,7 @@ func newModel(list []snippet.SnippetInfo, opts Options) *model {
 	m := &model{
 		slab:   fzfUtil.MakeSlab(100*1024, 2048),
 		opts:   opts,
+		styles: opts.Theme.Styles(),
 		width:  defaultWidth,
 		height: defaultHeight,
 		marked: map[int]bool{},
@@ -156,7 +153,8 @@ func newModel(list []snippet.SnippetInfo, opts Options) *model {
 		chars := s.SearchChars
 		if chars.Length() == 0 {
 			// Snippets built by hand do not go through Store.Load.
-			chars = fzfUtil.ToChars([]byte(s.SearchText()))
+			s.PrepareSearch()
+			chars = s.SearchChars
 		}
 
 		it := item{
@@ -172,7 +170,7 @@ func newModel(list []snippet.SnippetInfo, opts Options) *model {
 
 	m.input = textinput.New()
 	m.input.Prompt = "Snippets> "
-	m.input.PromptStyle = promptStyle
+	m.input.PromptStyle = m.styles.Accent
 	m.input.SetValue(opts.Query)
 	m.input.CursorEnd()
 	m.input.Focus()
@@ -246,11 +244,13 @@ func (m *model) View() string {
 
 	lines := make([]string, 0, height)
 	lines = append(lines, m.inputLine(width))
-	lines = append(lines, divider(width))
+	lines = append(lines, m.styles.Dim.Render(divider(width)))
+	lines = append(lines, "")
 	lines = append(lines, m.headerLine(width))
 
 	if len(m.matches) == 0 {
-		lines = append(lines, dimStyle.Render(truncate("no matching snippets", width)))
+		message := strings.Repeat(" ", gutterWidth) + "no matching snippets"
+		lines = append(lines, m.styles.Muted.Render(truncate(message, width)))
 	} else {
 		visible := min(len(m.matches)-m.offset, m.listHeight())
 		for i := range visible {
@@ -260,12 +260,12 @@ func (m *model) View() string {
 
 	if len(m.matches) > 0 {
 		if preview := m.previewHeight(); preview > 0 {
-			lines = append(lines, divider(width))
+			lines = append(lines, "", m.styles.Muted.Render(previewLabel))
 			lines = append(lines, m.previewLines(preview, width)...)
 		}
 	}
 
-	lines = append(lines, m.statusLine(width))
+	lines = append(lines, "", m.statusLine(width))
 
 	if len(lines) > height {
 		lines = lines[:height]
@@ -277,23 +277,19 @@ func (m *model) View() string {
 }
 
 func (m *model) inputLine(width int) string {
-	count := m.matchCount()
+	count := fmt.Sprintf("%d/%d", len(m.matches), len(m.items))
 	inputWidth := max(width-ansi.StringWidth(count)-1, 1)
-	line := padCell(truncate(m.input.View(), inputWidth), inputWidth) +
-		" " + dimStyle.Render(count)
+	line := padCell(m.input.View(), inputWidth) +
+		" " + m.styles.Muted.Render(count)
 	return truncate(line, width)
 }
 
-func (m *model) matchCount() string {
-	return fmt.Sprintf("%d/%d", len(m.matches), len(m.items))
-}
-
 func (m *model) headerLine(width int) string {
-	// Keep the header aligned with the two-cell gutter of the rows. Style the
-	// cells, not the whole line, so the column separator stays unstyled.
-	description := dimStyle.Render(padCell("Description", m.descriptionWidth))
-	command := dimStyle.Render(strings.TrimRight(padCell("Command", m.commandWidth), " "))
-	return truncate("  "+description+columnSeparator+command, width)
+	// The header shares the row gutter so both columns stay aligned while the
+	// terminal is resized.
+	description := m.styles.Muted.Render(padCell("DESCRIPTION", m.descriptionWidth))
+	command := m.styles.Muted.Render(strings.TrimRight(padCell("COMMAND", m.commandWidth), " "))
+	return truncate(strings.Repeat(" ", gutterWidth)+description+columnGap+command, width)
 }
 
 func (m *model) row(pos, width int) string {
@@ -301,34 +297,29 @@ func (m *model) row(pos, width int) string {
 	it := m.items[match.index]
 	marked := m.marked[match.index]
 
-	gutter := "  "
-	if pos == m.cursor {
-		gutter = cursorStyle.Render(">")
-		if marked {
-			gutter += markStyle.Render("*")
-		} else {
-			gutter += " "
-		}
-	} else if marked {
-		gutter = markStyle.Render(" *")
-	}
-
 	description := padCell(it.description, m.descriptionWidth)
 	command := padCell(it.command, m.commandWidth)
 
 	if pos == m.cursor {
-		// Style the cells, not the whole line, so the column separator keeps
-		// its own colour instead of picking up the selection colour.
-		line := selectedStyle.Render(description) + columnSeparator +
-			selectedStyle.Render(command)
-		return truncate(gutter+line, width)
+		// The band runs through the gutter and both cells, so the row reads
+		// as one block instead of coloured text.
+		mark := " "
+		if marked {
+			mark = markDot
+		}
+		cells := mark + " " + description + columnGap + command
+		return truncate(m.styles.Accent.Render(cursorBar)+m.styles.Selection.Render(cells), width)
 	}
 
-	if m.opts.Color {
-		description = descriptionStyle.Render(description)
-		command = commandStyle.Render(command)
+	gutter := strings.Repeat(" ", gutterWidth)
+	if marked {
+		gutter = " " + m.styles.Muted.Render(markDot) + " "
 	}
-	return truncate(gutter+description+columnSeparator+command, width)
+	if m.opts.Color {
+		description = m.styles.Description.Render(description)
+		command = m.styles.Command.Render(command)
+	}
+	return truncate(gutter+description+columnGap+command, width)
 }
 
 func (m *model) previewLines(height, width int) []string {
@@ -341,13 +332,14 @@ func (m *model) previewLines(height, width int) []string {
 	tags := ""
 	if it.tags != "" && height > 1 {
 		commandHeight--
-		tags = truncate(it.tags, width)
+		// Spread the tags out so they read as separate labels.
+		tags = truncate(strings.ReplaceAll(it.tags, " ", "  "), width)
 		if m.opts.Color {
-			tags = tagStyle.Render(tags)
+			tags = m.styles.Tag.Render(tags)
 		}
 	}
 
-	lines := strings.Split(wrap(it.snippet.Command, width), "\n")
+	lines := strings.Split(wrap.Text(it.snippet.Command, width), "\n")
 
 	// Keep the last visible line on one row and mark that it was cut.
 	if len(lines) > commandHeight {
@@ -356,7 +348,7 @@ func (m *model) previewLines(height, width int) []string {
 	}
 
 	for i := range lines {
-		lines[i] = m.colorCommand(lines[i])
+		lines[i] = m.highlightParams(lines[i])
 	}
 	if tags != "" {
 		lines = append(lines, tags)
@@ -364,32 +356,46 @@ func (m *model) previewLines(height, width int) []string {
 	return lines
 }
 
-func (m *model) colorCommand(line string) string {
+func (m *model) highlightParams(line string) string {
 	return dialog.HighlightParams(line,
-		func(match string) string { return placeholderStyle.Render(match) },
-		func(text string) string {
-			if text == "" || !m.opts.Color {
-				return text
-			}
-			return commandStyle.Render(text)
-		})
+		func(match string) string { return m.styles.Accent.Render(match) },
+		func(text string) string { return text })
 }
 
 func (m *model) statusLine(width int) string {
-	var parts []string
+	selected := ""
 	if len(m.marked) > 0 {
-		parts = append(parts, fmt.Sprintf("%d selected", len(m.marked)))
+		selected = m.styles.Text.Render(fmt.Sprintf("%d", len(m.marked))) + m.styles.Dim.Render(" selected")
 	}
 
 	enter := cmp.Or(m.opts.EnterHint, "select")
 	insert := cmp.Or(m.opts.InsertHint, "print")
-	parts = append(parts, "enter "+enter)
-	if insert != enter {
-		parts = append(parts, "alt+enter "+insert)
-	}
-	parts = append(parts, "tab select", "esc cancel")
 
-	return dimStyle.Render(truncate(strings.Join(parts, "  "), width))
+	hints := []string{m.hint("enter", enter)}
+	if insert != enter {
+		hints = append(hints, m.hint("alt+enter", insert))
+	}
+	hints = append(hints, m.hint("tab", "mark"), m.hint("esc", "cancel"))
+
+	line := func() string {
+		parts := hints
+		if selected != "" {
+			parts = append([]string{selected}, hints...)
+		}
+		return strings.Join(parts, "   ")
+	}
+
+	// Drop the rarer keys before cutting a hint in half on a narrow terminal.
+	for len(hints) > 2 && ansi.StringWidth(line()) > width {
+		hints = slices.Delete(hints, len(hints)-2, len(hints)-1)
+	}
+	return truncate(line(), width)
+}
+
+// hint prints a key and its action, so the legend scans as a key list rather
+// than a sentence.
+func (m *model) hint(key, action string) string {
+	return m.styles.Text.Render(key) + " " + m.styles.Dim.Render(action)
 }
 
 func (m *model) refilter() {
@@ -509,12 +515,12 @@ func (m *model) resize(width, height int) {
 // layout sizes the columns to the terminal. The command gets the space that
 // is left, so it stays readable as the window narrows.
 func (m *model) layout() {
-	content := max(m.width-2, 1)
+	content := max(m.width-gutterWidth, 1)
 
 	description := min(max(m.maxDescription, minDescriptionWidth),
 		max(content*2/5, minDescriptionWidth))
 
-	gap := ansi.StringWidth(columnSeparator)
+	gap := len(columnGap)
 	command := content - description - gap
 	if command < minCommandWidth {
 		description = max(content-gap-minCommandWidth, 4)
@@ -527,22 +533,24 @@ func (m *model) layout() {
 
 func (m *model) listHeight() int {
 	preview := m.previewHeight()
-	// Input, its divider, the header and the status are always present. The
-	// preview adds another divider.
-	reserved := 4
+	// Input, its divider, two blank lines, the header and the status are
+	// always present. The preview adds a blank line and its label.
+	reserved := 6
 	if preview > 0 {
-		reserved++
+		reserved += 2
 	}
 	return max(m.height-preview-reserved, 1)
 }
 
 func (m *model) previewHeight() int {
 	height := max(m.height, 1)
-	preview := min(max(height/4, 2), 6)
-	if height-preview-5 < 1 {
-		preview = max(height-6, 0)
+	// The preview needs room for its blank line and label, plus at least one
+	// row of the list above it. Short terminals drop the preview instead.
+	available := height - 9
+	if available < 2 {
+		return 0
 	}
-	return preview
+	return min(max(height/4, 2), min(available, 6))
 }
 
 func divider(width int) string {
@@ -558,18 +566,6 @@ func padCell(text string, width int) string {
 		return text + strings.Repeat(" ", padding)
 	}
 	return text
-}
-
-// wrap breaks text at the given width so a long command does not rely on the
-// terminal to wrap it, which would desynchronise the renderer.
-func wrap(text string, width int) string {
-	rendered := lipgloss.NewStyle().Width(max(width, 1)).Render(text)
-
-	lines := strings.Split(rendered, "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " ")
-	}
-	return strings.Join(lines, "\n")
 }
 
 func truncate(text string, width int) string {
