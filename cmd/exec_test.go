@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/knqyf263/pet/snippet"
@@ -71,13 +73,20 @@ func TestSearchInsertsTheCommandWithRaw(t *testing.T) {
 	assert.Equal(t, "echo one", out.String(), "raw prints the command and runs nothing")
 }
 
-func TestSearchInsertsWhenOutputIsCaptured(t *testing.T) {
+func TestSearchRunsWhenOutputIsCaptured(t *testing.T) {
 	requirePOSIX(t)
-	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo one"})
+
+	file := filepath.Join(t.TempDir(), "ran")
+	o := testOptions(t, "head -n 1",
+		snippet.SnippetInfo{Description: "one", Command: "echo ran > " + file})
 
 	var out bytes.Buffer
 	require.NoError(t, o.runSearch(&out))
-	assert.Equal(t, "echo one", out.String(), "a captured search returns the command")
+	assert.Empty(t, out.String(), "the command output does not replace the shell buffer")
+
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Equal(t, "ran\n", string(data))
 }
 
 func TestClipWithoutSelectionLeavesTheClipboardAlone(t *testing.T) {

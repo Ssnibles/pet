@@ -14,8 +14,8 @@ func newSearchCmd(o *options) *cobra.Command {
 		Use:   "search",
 		Short: "Search snippets",
 		Long: "Search snippets interactively (default filtering tool: fzf).\n" +
-			"Enter runs the chosen command, alt+enter prints it. When the output " +
-			"is captured by a shell binding, both keys insert the command.",
+			"Enter runs the chosen command, alt+enter prints it. With a shell " +
+			"binding, enter runs on the terminal and alt+enter inserts the command.",
 		RunE: func(*cobra.Command, []string) error {
 			return o.runSearch(os.Stdout)
 		},
@@ -31,7 +31,7 @@ func newSearchCmd(o *options) *cobra.Command {
 
 func (o *options) runSearch(out io.Writer) error {
 	terminal := isTerminal(out)
-	hints := captureHints
+	hints := runHints
 	if terminal {
 		hints = printHints
 	}
@@ -44,9 +44,9 @@ func (o *options) runSearch(out io.Writer) error {
 		return nil
 	}
 
-	// A shell binding captures stdout, so hand back the command rather than
-	// the output of running it. On a terminal, alt+enter asks for the command.
-	if picked.insert || o.flags.raw || !terminal {
+	// alt+enter, or --raw which skips the form: hand the command back to the
+	// shell binding. On a terminal there is no buffer, so it is just printed.
+	if picked.insert || o.flags.raw {
 		fmt.Fprint(out, strings.Join(picked.commands, o.flags.delimiter))
 		if terminal {
 			fmt.Fprintln(out)
@@ -54,5 +54,11 @@ func (o *options) runSearch(out io.Writer) error {
 		return nil
 	}
 
-	return o.runCommands(picked.commands, out)
+	// A shell binding captures stdout. Run the command against the terminal
+	// instead, otherwise its output would replace the prompt line.
+	runOut := out
+	if !terminal {
+		runOut = os.Stderr
+	}
+	return o.runCommands(picked.commands, runOut)
 }

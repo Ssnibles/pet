@@ -139,7 +139,7 @@ func TestPickerRawCommandsSkipTheForm(t *testing.T) {
 
 	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo <a>"})
 
-	picked, err := o.picker().commands(nil, true, captureHints)
+	picked, err := o.picker().commands(nil, true, runHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo <a>"}, picked.commands)
 
@@ -156,7 +156,7 @@ func TestPickerWithoutRawAsksToRun(t *testing.T) {
 		snippet.SnippetInfo{Description: "two", Command: "echo two"},
 	)
 
-	picked, err := o.picker().commands(nil, false, captureHints)
+	picked, err := o.picker().commands(nil, false, runHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo one", "echo two"}, picked.commands)
 	assert.False(t, picked.insert, "enter means run")

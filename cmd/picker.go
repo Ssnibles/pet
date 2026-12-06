@@ -43,10 +43,8 @@ type formHints struct {
 }
 
 var (
-	// captureHints are for search when its output is captured by the shell.
-	// Both keys return the command, because running it here would hand the
-	// caller the command's output instead of the command.
-	captureHints = formHints{enter: "insert", insert: "insert"}
+	// runHints are for a captured search: enter runs, alt+enter inserts.
+	runHints = formHints{enter: "run", insert: "insert"}
 	// printHints are for a terminal, where there is no input buffer to insert
 	// into, and for exec, which only ever prints the command.
 	printHints = formHints{enter: "run", insert: "print"}

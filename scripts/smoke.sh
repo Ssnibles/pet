@@ -88,8 +88,10 @@ printf '\nSearching\n'
 out=$("$bin" search --raw)
 check "raw search returns the command text" "echo hello" "$out"
 
-out=$("$bin" search)
-check "a captured search returns the command" "echo hello" "$out"
+err=$("$bin" search 2>&1 >/dev/null)
+contains "a captured search runs the command" "hello" "$err"
+out=$("$bin" search 2>/dev/null)
+check "a captured search leaves the buffer alone" "" "$out"
 
 set_picker 'sed -n 2p'
 out=$("$bin" search --raw)

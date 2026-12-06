@@ -123,11 +123,10 @@ character for `enter` and `ctrl+enter`, so pet has no way to tell them apart.
 `pet clip` the first key copies to the clipboard instead of running.
 
 A process cannot edit the input line of the shell that started it. `pet search`
-prints the filled command to stdout; the shell binding captures it and puts it
-on the current line. When the output is captured, both form keys insert the
-command, because running it there would hand the shell the command's output.
-Running `pet search` directly only prints the command, and the form says `print`
-instead of `insert` so the difference is visible.
+prints the command to stdout for the shell binding to insert. When the output is
+captured, `enter` runs the command with its output on the terminal, and
+`alt+enter` prints the command for insertion. Running `pet search` directly has
+no buffer to insert into, so the form says `print` instead of `insert`.
 
 The form shows the snippet description above the command, and the command is
 rebuilt from the values you type, so you can check the result before running
@@ -220,9 +219,9 @@ bind \cs pet-select
 bind -M insert \cs pet-select
 ```
 
-The function captures `pet search`'s output, which is what turns the form keys
-into insertions at the prompt instead of plain prints. Change `\cs` if Ctrl+S
-is taken. There is also a third-party plugin at
+The function captures `pet search`'s output, so `alt+enter` puts the command on
+the prompt while `enter` runs it with the output on the terminal. Change `\cs`
+if Ctrl+S is taken. There is also a third-party plugin at
 https://github.com/otms61/fish-pet.
 
 <img src="doc/pet03.gif" width="700">
