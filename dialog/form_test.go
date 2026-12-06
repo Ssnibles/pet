@@ -359,6 +359,14 @@ func TestFormHelpNamesTheActions(t *testing.T) {
 	assert.Contains(t, help, "alt+enter print")
 }
 
+func TestFormHelpCollapsesTheSameAction(t *testing.T) {
+	m := newForm(Content{Command: "echo <a>", EnterHint: "insert", InsertHint: "insert"}, ParseParams("echo <a>"), 60)
+	help := stripANSI(m.View())
+
+	assert.Contains(t, help, "enter insert")
+	assert.NotContains(t, help, "alt+enter")
+}
+
 func TestFormHelpMentionsCyclingOnlyWhenUseful(t *testing.T) {
 	m := testForm("echo <a> <b=|_one_||_two_|>", 60)
 	assert.Contains(t, stripANSI(m.View()), "left/right change")

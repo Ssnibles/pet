@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 func newSearchCmd(o *options) *cobra.Command {
@@ -15,7 +14,8 @@ func newSearchCmd(o *options) *cobra.Command {
 		Use:   "search",
 		Short: "Search snippets",
 		Long: "Search snippets interactively (default filtering tool: fzf).\n" +
-			"Enter runs the chosen command, alt+enter prints it.",
+			"Enter runs the chosen command, alt+enter prints it. When the output " +
+			"is captured by a shell binding, both keys insert the command.",
 		RunE: func(*cobra.Command, []string) error {
 			return o.runSearch(os.Stdout)
 		},
@@ -30,7 +30,13 @@ func newSearchCmd(o *options) *cobra.Command {
 }
 
 func (o *options) runSearch(out io.Writer) error {
-	picked, err := o.picker().commands(o.pickerOptions(), o.flags.raw, runHints)
+	terminal := isTerminal(out)
+	hints := captureHints
+	if terminal {
+		hints = printHints
+	}
+
+	picked, err := o.picker().commands(o.pickerOptions(), o.flags.raw, hints)
 	if err != nil {
 		return err
 	}
@@ -38,11 +44,11 @@ func (o *options) runSearch(out io.Writer) error {
 		return nil
 	}
 
-	// alt+enter in the form, or --raw which skips the form: hand the
-	// command back for the shell.
-	if picked.insert || o.flags.raw {
+	// A shell binding captures stdout, so hand back the command rather than
+	// the output of running it. On a terminal, alt+enter asks for the command.
+	if picked.insert || o.flags.raw || !terminal {
 		fmt.Fprint(out, strings.Join(picked.commands, o.flags.delimiter))
-		if file, ok := out.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+		if terminal {
 			fmt.Fprintln(out)
 		}
 		return nil

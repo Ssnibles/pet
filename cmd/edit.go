@@ -10,7 +10,7 @@ func newEditCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit",
 		Short: "Edit snippet file",
-		Long:  "Edit snippet file (default: opened by vim)",
+		Long:  "Edit the snippet file in the configured editor.",
 		RunE: func(*cobra.Command, []string) error {
 			return o.runEdit()
 		},

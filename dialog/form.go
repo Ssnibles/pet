@@ -242,11 +242,14 @@ func (m *form) fieldLine(i int) string {
 // because tab and the arrow keys are conventional, which keeps the line short
 // enough not to be truncated.
 func (m *form) help() []string {
-	keys := []string{
-		"enter " + or(m.content.EnterHint, "run"),
-		"alt+enter " + or(m.content.InsertHint, "insert"),
-		"esc cancel",
+	enter := or(m.content.EnterHint, "run")
+	insert := or(m.content.InsertHint, "insert")
+
+	keys := []string{"enter " + enter}
+	if insert != enter {
+		keys = append(keys, "alt+enter "+insert)
 	}
+	keys = append(keys, "esc cancel")
 
 	for i := range m.fields {
 		if len(m.fields[i].options) > 1 {

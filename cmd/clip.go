@@ -13,7 +13,8 @@ func newClipCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "clip",
 		Short: "Copy the selected commands",
-		Long:  "Copy the selected commands to clipboard",
+		Long: "Copy the selected commands to the clipboard.\n" +
+			"Enter copies, alt+enter prints. --raw skips the parameter form.",
 		RunE: func(*cobra.Command, []string) error {
 			return o.runClip()
 		},
@@ -39,7 +40,7 @@ func (o *options) runClip() error {
 
 	command := strings.Join(picked.commands, o.flags.delimiter)
 
-	// alt+enter in the form, or --raw: print the command instead of copying it.
+	// alt+enter in the form asks for the command as text, not a copy.
 	if picked.insert {
 		fmt.Println(command)
 		return nil
