@@ -42,6 +42,20 @@ func ParseParams(command string) []Parameter {
 	return params
 }
 
+// HighlightParams rewrites command, replacing each placeholder with
+// param(match) and the text between placeholders with text(segment).
+func HighlightParams(command string, param, text func(string) string) string {
+	var out strings.Builder
+	last := 0
+	for _, loc := range parameterRegex.FindAllStringIndex(command, -1) {
+		out.WriteString(text(command[last:loc[0]]))
+		out.WriteString(param(command[loc[0]:loc[1]]))
+		last = loc[1]
+	}
+	out.WriteString(text(command[last:]))
+	return out.String()
+}
+
 // Fill replaces every placeholder in command with the matching value. An
 // unfilled parameter becomes an empty string.
 func Fill(command string, params []Parameter) string {

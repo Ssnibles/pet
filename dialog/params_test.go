@@ -105,6 +105,16 @@ func TestParseParams(t *testing.T) {
 	}
 }
 
+func TestHighlightParams(t *testing.T) {
+	param := func(match string) string { return "[" + match + "]" }
+	text := func(segment string) string { return "{" + segment + "}" }
+
+	assert.Equal(t, "{echo }[<a=1>]{ and }[<b>]{}",
+		HighlightParams("echo <a=1> and <b>", param, text))
+	assert.Equal(t, "{echo hello}", HighlightParams("echo hello", param, text))
+	assert.Equal(t, "{}", HighlightParams("", param, text))
+}
+
 func TestFill(t *testing.T) {
 	tests := []struct {
 		name    string
