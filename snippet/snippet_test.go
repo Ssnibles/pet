@@ -332,3 +332,10 @@ func TestSortIsStable(t *testing.T) {
 	assert.Equal(t, "second", s.Snippets[1].Command)
 	assert.Equal(t, "third", s.Snippets[2].Command)
 }
+
+func TestPrepareSearchLowercasesTheText(t *testing.T) {
+	s := sn("Search TODO/FIXME", "rg -n 'TODO|FIXME'", "Git")
+
+	s.PrepareSearch()
+	assert.Equal(t, "search todo/fixme rg -n 'todo|fixme' git", s.SearchChars.ToString())
+}

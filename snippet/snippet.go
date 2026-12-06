@@ -273,9 +273,10 @@ func (s SnippetInfo) SearchText() string {
 	return s.Description + " " + s.Command + " " + strings.Join(s.Tag, " ")
 }
 
-// PrepareSearch builds the fzf character data for one snippet.
+// PrepareSearch builds the fzf character data for one snippet. The matcher is
+// given a lowercase pattern, so the text has to be lowercase too.
 func (s *SnippetInfo) PrepareSearch() {
-	s.SearchChars = util.ToChars([]byte(s.SearchText()))
+	s.SearchChars = util.ToChars([]byte(strings.ToLower(s.SearchText())))
 }
 
 // PrepareSearch builds the fzf character data for every snippet.
