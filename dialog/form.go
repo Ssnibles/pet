@@ -332,6 +332,10 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 		return Result{}, errors.New("the parameter form needs a terminal")
 	}
 
+	// The form is drawn on out, which is stderr when stdout is captured for a
+	// shell binding. Detect colour from that stream, not from the captured one.
+	lipgloss.SetColorProfile(lipgloss.NewRenderer(out).ColorProfile())
+
 	final, err := tea.NewProgram(newForm(content, params, 0),
 		tea.WithInput(in), tea.WithOutput(out)).Run()
 	if err != nil {

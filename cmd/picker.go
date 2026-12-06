@@ -127,6 +127,14 @@ func (p picker) show(list *snippet.Snippets, args []string) ([]snippet.SnippetIn
 	format := p.options.config.General.SnippetFormat()
 	colour := p.options.flags.color || p.options.config.General.Color
 
+	// The picker reads these lines through a pipe, so fatih/color's stdout
+	// check would drop the codes even though fzf was asked to render them.
+	if colour {
+		previous := color.NoColor
+		color.NoColor = false
+		defer func() { color.NoColor = previous }()
+	}
+
 	plain := make([]string, 0, len(list.Snippets))
 	var input strings.Builder
 	for _, s := range list.Snippets {

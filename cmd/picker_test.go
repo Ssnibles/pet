@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"testing"
@@ -230,6 +232,27 @@ func TestPickerMatchesWhenThePickerStripsColour(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, picked, 1)
 	assert.Equal(t, "echo one", picked[0].Command)
+}
+
+func TestPickerKeepsColourWhenItsOutputIsCaptured(t *testing.T) {
+	requirePOSIX(t)
+
+	dir := t.TempDir()
+	input := filepath.Join(dir, "picker-input")
+	o := testOptions(t, "tee "+input+" | head -n 1",
+		snippet.SnippetInfo{Description: "one", Command: "echo one", Tag: []string{"demo"}})
+	o.flags.color = true
+
+	wasNoColor := color.NoColor
+	color.NoColor = true
+	t.Cleanup(func() { color.NoColor = wasNoColor })
+
+	_, err := o.picker().selected(true, nil)
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(input)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "\x1b[", "the picker keeps the colour codes")
 }
 
 func TestPickerReportsNoSnippets(t *testing.T) {
