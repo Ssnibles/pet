@@ -21,6 +21,11 @@ func TestGeneralDefaults(t *testing.T) {
 	assert.Equal(t, "peco", g.SelectCommand())
 }
 
+func TestDefaultEditorUsesTheEnvironment(t *testing.T) {
+	t.Setenv("EDITOR", "nano")
+	assert.Equal(t, "nano", DefaultEditor())
+}
+
 func TestDefaultDirUsesPETConfigDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "pet")
 	t.Setenv("PET_CONFIG_DIR", dir)
@@ -48,6 +53,8 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 	assert.Equal(t, DefaultBackend, cfg.General.Backend)
 	assert.Equal(t, DefaultFormat, cfg.General.Format)
 	assert.Equal(t, DefaultRemoteFile, cfg.Gist.FileName)
+	assert.Equal(t, DefaultRemoteFile, cfg.GHEGist.FileName)
+	assert.Equal(t, DefaultRemoteFile, cfg.GitLab.FileName)
 	assert.Equal(t, "private", cfg.GitLab.Visibility)
 	assert.NotEmpty(t, cfg.General.Editor)
 

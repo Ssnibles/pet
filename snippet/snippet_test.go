@@ -47,6 +47,17 @@ func TestLoadWithoutMainFileFailsWithoutDirs(t *testing.T) {
 	assert.ErrorContains(t, err, "no snippet file")
 }
 
+func TestLoadDoesNotReadTheMainFileTwice(t *testing.T) {
+	dir := t.TempDir()
+	mainFile := filepath.Join(dir, "snippets.toml")
+	writeSnippets(t, mainFile, sn("main", "cmd"))
+
+	store := Store{File: mainFile, Dirs: []string{dir}}
+	got, err := store.Load(true)
+	require.NoError(t, err)
+	assert.Len(t, got.Snippets, 1, "the main file is also inside the snippet directory")
+}
+
 func TestLoadWithDirectories(t *testing.T) {
 	dir := t.TempDir()
 	mainFile := filepath.Join(dir, "snippets.toml")
@@ -137,6 +148,34 @@ func TestSaveWritesAllFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, otherGot.Snippets, 1)
 	assert.Equal(t, "other", otherGot.Snippets[0].Description)
+}
+
+func TestSaveExpandsTildeInAFilename(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	mainFile := filepath.Join(home, "main.toml")
+	s := &Snippets{Snippets: []SnippetInfo{
+		{Filename: "~/other.toml", Description: "other", Command: "cmd"},
+	}}
+	require.NoError(t, s.Save(mainFile))
+
+	got, err := Store{File: filepath.Join(home, "other.toml")}.Load(false)
+	require.NoError(t, err)
+	require.Len(t, got.Snippets, 1)
+	assert.Equal(t, "other", got.Snippets[0].Description)
+}
+
+func TestSaveEmptiesTheMainFileWhenNoSnippetsRemain(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "snippets.toml")
+	writeSnippets(t, file, sn("removed", "cmd"))
+
+	require.NoError(t, (&Snippets{}).Save(file))
+
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Empty(t, data)
 }
 
 func TestSaveRejectsEmptyMainFile(t *testing.T) {
@@ -254,4 +293,23 @@ func TestDisplayHelpers(t *testing.T) {
 	assert.Equal(t, "[desc]: cmd #one #two",
 		FormatLine("[$description]: $command $tags", "desc", "cmd", "#one #two"))
 	assert.Equal(t, "no placeholders", FormatLine("no placeholders", "d", "c", "t"))
+}
+
+func TestFormatLineDoesNotExpandValues(t *testing.T) {
+	got := FormatLine("[$description]: $command", "uses $command", "ls", "")
+	assert.Equal(t, "[uses $command]: ls", got)
+}
+
+func TestSortIsStable(t *testing.T) {
+	s := &Snippets{Snippets: []SnippetInfo{
+		{Description: "same", Command: "first"},
+		{Description: "same", Command: "second"},
+		{Description: "same", Command: "third"},
+	}}
+
+	s.Sort("description")
+
+	assert.Equal(t, "first", s.Snippets[0].Command)
+	assert.Equal(t, "second", s.Snippets[1].Command)
+	assert.Equal(t, "third", s.Snippets[2].Command)
 }

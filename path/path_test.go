@@ -6,6 +6,27 @@ import (
 	"testing"
 )
 
+func TestFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	want, err := filepath.Abs("config.toml")
+	if err != nil {
+		t.Fatalf("absolute path: %v", err)
+	}
+
+	got, err := File("config.toml")
+	if err != nil {
+		t.Fatalf("File: %v", err)
+	}
+	if got != want {
+		t.Errorf("File = %q, want %q", got, want)
+	}
+
+	if _, err := File(""); err == nil {
+		t.Error("File accepted an empty path")
+	}
+}
+
 func TestExpand(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {

@@ -55,6 +55,15 @@ func (st Store) Load(includeDirs bool) (*Snippets, error) {
 
 func (st Store) files(includeDirs bool) ([]string, error) {
 	var files []string
+	// The main file may also sit below one of the snippet directories, so
+	// guard against reading and showing it twice.
+	seen := map[string]bool{}
+	add := func(file string) {
+		if !seen[file] {
+			seen[file] = true
+			files = append(files, file)
+		}
+	}
 
 	if st.File != "" {
 		abs, err := path.Expand(st.File)
@@ -69,7 +78,7 @@ func (st Store) files(includeDirs bool) ([]string, error) {
 			}
 			return nil, fmt.Errorf("stat snippet file: %w", err)
 		}
-		files = append(files, abs)
+		add(abs)
 	}
 
 	if st.File == "" && len(st.Dirs) == 0 {
@@ -95,7 +104,9 @@ func (st Store) files(includeDirs bool) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, dirFiles...)
+		for _, file := range dirFiles {
+			add(file)
+		}
 	}
 
 	return files, nil
@@ -120,7 +131,8 @@ func loadFile(file string) ([]SnippetInfo, error) {
 }
 
 // Save writes each snippet back to the file it came from. Snippets without a
-// filename go to mainFile.
+// filename go to mainFile, which is rewritten even when no snippet is left so
+// that removing the last one leaves an empty file.
 func (s *Snippets) Save(mainFile string) error {
 	if mainFile == "" {
 		return errors.New("no snippet file configured")
@@ -131,11 +143,15 @@ func (s *Snippets) Save(mainFile string) error {
 		return err
 	}
 
-	byFile := map[string][]SnippetInfo{}
+	byFile := map[string][]SnippetInfo{abs: nil}
 	for _, sn := range s.Snippets {
-		file := sn.Filename
-		if file == "" {
-			file = abs
+		file := abs
+		if sn.Filename != "" {
+			var err error
+			file, err = path.Expand(sn.Filename)
+			if err != nil {
+				return err
+			}
 		}
 		byFile[file] = append(byFile[file], sn)
 	}
@@ -147,11 +163,15 @@ func (s *Snippets) Save(mainFile string) error {
 	slices.Sort(files)
 
 	for _, file := range files {
-		var buf bytes.Buffer
-		if err := toml.NewEncoder(&buf).Encode(Snippets{Snippets: byFile[file]}); err != nil {
-			return fmt.Errorf("encode snippets for %s: %w", file, err)
+		var data []byte
+		if len(byFile[file]) > 0 {
+			var buf bytes.Buffer
+			if err := toml.NewEncoder(&buf).Encode(Snippets{Snippets: byFile[file]}); err != nil {
+				return fmt.Errorf("encode snippets for %s: %w", file, err)
+			}
+			data = buf.Bytes()
 		}
-		if err := writeFile(file, buf.Bytes()); err != nil {
+		if err := writeFile(file, data); err != nil {
 			return err
 		}
 	}
@@ -207,12 +227,15 @@ func (s *Snippets) Sort(sortBy string) {
 		return
 	}
 
-	// A bare key sorts descending, which is what pet has always done.
-	if strings.HasPrefix(sortBy, "-") {
-		slices.SortFunc(s.Snippets, cmp)
-	} else {
-		slices.SortFunc(s.Snippets, func(a, b SnippetInfo) int { return cmp(b, a) })
-	}
+	// A bare key sorts descending, which is what pet has always done. The
+	// sort is stable so snippets that compare equal keep their file order.
+	descending := !strings.HasPrefix(sortBy, "-")
+	slices.SortStableFunc(s.Snippets, func(a, b SnippetInfo) int {
+		if descending {
+			return cmp(b, a)
+		}
+		return cmp(a, b)
+	})
 }
 
 // FilterByTags returns the snippets that carry at least one of the tags.
@@ -255,10 +278,13 @@ func (s SnippetInfo) DisplayTags() string {
 }
 
 // FormatLine fills the $description, $command and $tags placeholders of tmpl.
+// A replacer is used so a value that contains a placeholder name is left alone.
 func FormatLine(tmpl, description, command, tags string) string {
-	line := strings.ReplaceAll(tmpl, "$description", description)
-	line = strings.ReplaceAll(line, "$command", command)
-	return strings.ReplaceAll(line, "$tags", tags)
+	return strings.NewReplacer(
+		"$description", description,
+		"$command", command,
+		"$tags", tags,
+	).Replace(tmpl)
 }
 
 // writeFile replaces name atomically and keeps the existing permissions. The

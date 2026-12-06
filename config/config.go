@@ -127,12 +127,13 @@ func create(filePath string) (*Config, error) {
 
 	cfg := &Config{}
 	cfg.General.SnippetFile = filepath.Join(dir, "snippet.toml")
-	cfg.General.Editor = defaultEditor()
+	cfg.General.Editor = DefaultEditor()
 	cfg.General.Column = DefaultColumn
 	cfg.General.SelectCmd = DefaultSelectCmd
 	cfg.General.Backend = DefaultBackend
 	cfg.General.Format = DefaultFormat
 	cfg.Gist.FileName = DefaultRemoteFile
+	cfg.GHEGist.FileName = DefaultRemoteFile
 	cfg.GitLab.FileName = DefaultRemoteFile
 	cfg.GitLab.Visibility = "private"
 
@@ -160,7 +161,8 @@ func create(filePath string) (*Config, error) {
 	return cfg, nil
 }
 
-func defaultEditor() string {
+// DefaultEditor returns the editor to use when the config has none.
+func DefaultEditor() string {
 	if editor := os.Getenv("EDITOR"); editor != "" {
 		return editor
 	}
