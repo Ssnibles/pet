@@ -47,7 +47,7 @@ You can use variables (`<param>` or `<param=default_value>` ) in snippets.
 - [Usage](#usage)
 - [Snippet](#snippet)
 - [Configuration](#configuration)
-  - [Selector option](#selector-option)
+  - [Picker](#picker)
   - [Tag](#tag)
   - [Sync](#sync)
   - [Auto Sync](#auto-sync)
@@ -399,12 +399,10 @@ Run `pet configure`
   snippetdirs = ["~/snippets"]                # additional directories (optional)
   editor = "vim"                   # your favourite text editor
   column = 40                      # column size for list --oneline
-  selectcmd = "fzf"                # command used to pick a snippet (fzf or peco)
   backend = "gist"                 # service used to sync snippets (gist, ghe or gitlab, default: gist)
   sortby = "description"           # sort order (recency (default), -recency, description, -description, command, -command, output, -output)
   cmd = ["sh", "-c"]               # command used to run a snippet
-  color = false                    # colour the picker output, same as '--color'
-  format = "[$description]: $command $tags"  # format of the picker output
+  color = false                    # colour the snippet description, command and tags
 
 [Gist]
   file_name = "pet-snippet.toml"   # specify gist file name
@@ -452,45 +450,36 @@ $ pet configure
 A main `snippetfile` is required to add snippets. The directories in `snippetdirs` are read-only, so `pet new` writes to the main file and `pet sync` leaves the other files alone. Keep those files in version control yourself.
 
 
-## Selector option
-Example1: Change layout (bottom up)
+## Picker
 
-```
-pet configure
-[General]
-...
-  selectcmd = "fzf"
-...
-```
+The picker is built in, so pet no longer needs fzf or peco. Type to filter on
+the description, command and tags. Matches are listed in description and
+command columns. The command under the cursor is shown in full directly below
+the list, with its tags below it and its parameters highlighted in pink just
+as they are in the parameter form. The match count is shown at the top right
+of the search line.
 
-Example2: Enable colorized output
-```
-pet configure
-[General]
-...
-  selectcmd = "fzf --ansi"
-...
-pet search --color
-```
+| Key | Action |
+| --- | --- |
+| any text | filter the list |
+| `down`, `ctrl+j`, `ctrl+n` | next snippet |
+| `up`, `ctrl+k`, `ctrl+p` | previous snippet |
+| `pgdown`, `pgup` | move by a screen |
+| `tab` | mark the hovered snippet and move down |
+| `shift+tab` | mark the hovered snippet and move up |
+| `enter` | choose the hovered snippet, or every marked one |
+| `alt+enter` | choose the raw command and skip the parameter form |
+| `esc`, `ctrl+c` | cancel |
 
-Example3: Less chrome, more room for snippets
+`--query` sets the initial filter. `--color` (or `color = true`) colours the
+description, command and tags.
 
-```
-pet configure
-[General]
-...
-  selectcmd = "fzf --ansi --layout=reverse --height=100% --border=none --no-scrollbar"
-...
-```
+The picker is drawn on stderr in the alternate screen, so `pet search` only
+writes the chosen command to stdout. That keeps shell bindings and `pet exec`
+working when stdout is captured.
 
-`--height=100%` uses the whole terminal, `--border=none` gives back the two
-rows and columns the frame takes, and `--no-scrollbar` gives back one more
-column.
-
-The list of snippets is drawn by the selector command, not by pet, so its keys
-are the selector's. `fzf` already binds `ctrl+j`, `ctrl+n` and `down` to move
-down, and `ctrl+k`, `ctrl+p` and `up` to move up. Change them with `--bind` in
-`selectcmd` or with `FZF_DEFAULT_OPTS`.
+The old `selectcmd` and `format` options are ignored now and can be removed
+from existing configs.
 
 ## Tag
 You can use tags (delimiter: space).
@@ -620,8 +609,6 @@ Upload success
 ```
 
 # Installation
-You need to install selector command ([fzf](https://github.com/junegunn/fzf) or [peco](https://github.com/peco/peco)).  
-`homebrew` install `fzf` automatically.
 
 After you install Pet, it's HIGHLY recommended to install the shortcuts mentioned in the section on [ZSH Prev](#zsh-prev-function)
 
@@ -631,7 +618,6 @@ Go to [the releases page](https://github.com/knqyf263/pet/releases), find the ve
 
 ## macOS / Homebrew
 
-Install [selector command](#Installation) first.
 You can use homebrew on macOS.
 ```
 brew install pet
@@ -646,7 +632,6 @@ brew install knqyf263/pet/pet
 ```
 
 ## Fedora, RedHat, CentOS
-Install [selector command](#Installation) first.
 Download rpm package from [the releases page](https://github.com/knqyf263/pet/releases)
 ```
 sudo rpm -ivh https://github.com/knqyf263/pet/releases/download/vx.x.x/pet_x.x.x_linux_amd64.rpm
@@ -657,7 +642,6 @@ sudo dnf install pet
 ```
 
 ## Debian, Ubuntu
-Install [selector command](#Installation) first.
 Download deb package from [the releases page](https://github.com/knqyf263/pet/releases)
 ```
 wget https://github.com/knqyf263/pet/releases/download/vx.x.x/pet_x.x.x_linux_amd64.deb
@@ -665,7 +649,6 @@ dpkg -i pet_x.x.x_linux_amd64.deb
 ```
 
 ## Archlinux
-Install [selector command](#Installation) first.
 Two packages are available in [AUR](https://wiki.archlinux.org/index.php/Arch_User_Repository).
 You can install the package [from source](https://aur.archlinux.org/packages/pet-git):
 ```
@@ -677,7 +660,6 @@ yay -S pet-bin
 ```
 
 ## Build
-Install [selector command](#Installation) first.
 
 ```
 mkdir -p $GOPATH/src/github.com/knqyf263
@@ -701,7 +683,7 @@ From a checkout:
 | --- | --- |
 | `nix build` | build `./result/bin/pet`, unit tests run as part of the build |
 | `nix run . -- search` | run the built binary |
-| `nix develop` | shell with the Go toolchain, golangci-lint, gofumpt, govulncheck, goreleaser, gopls and fzf |
+| `nix develop` | shell with the Go toolchain, golangci-lint, gofumpt, govulncheck, goreleaser and gopls |
 | `nix flake check` | build, unit tests, gofumpt formatting and the end to end smoke script |
 | `nix run .#test` | `make test` |
 | `nix run .#lint` | `make lint` |
@@ -731,7 +713,7 @@ Before opening a pull request, run:
 
 ```
 make check   # vet, lint and unit tests
-make smoke   # the CLI end to end, no fzf or terminal needed
+make smoke   # the non-interactive CLI end to end
 ```
 
 With Nix the toolchain comes from the flake: `nix develop` and run the same
