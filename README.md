@@ -128,13 +128,16 @@ captured, `enter` runs the command with its output on the terminal, and
 `alt+enter` prints the command for insertion. Running `pet search` directly has
 no buffer to insert into, so the form says `print` instead of `insert`.
 
-The form shows the snippet description above the command, and the command is
-rebuilt from the values you type, so you can check the result before running
-it. A long command wraps, and one that would not fit the terminal is cut off
+The form opens in a centred panel with rounded corners. The snippet
+description sits above the command, which is rebuilt from the values you type,
+so you can check the result before running it. The focused parameter uses the
+same band and accent bar as the selected row of the list. A long command wraps
+at spaces so flags stay whole, and one that would not fit the panel is cut off
 with `...`.
 
-A parameter with no value yet shows its name in angle brackets, in the
-highlight colour, so the gaps in the command are obvious:
+Parameters in the preview always use the accent colour, both the value you
+typed and the name in angle brackets while the value is still empty, so it is
+clear which parts of the command came from the form:
 
 ```
 Search: find a Go file by name
@@ -404,6 +407,16 @@ Run `pet configure`
   cmd = ["sh", "-c"]               # command used to run a snippet
   color = false                    # colour the snippet description, command and tags
 
+[Theme]
+  accent = "212"       # prompt, cursor bar and parameter values
+  text = "252"         # selected row text and the key hints
+  description = "245"  # description column
+  command = "252"      # command column
+  tag = "245"          # tags in the preview
+  muted = "245"        # column headers, match count and preview label
+  dim = "240"          # dividers, panel border and hint text
+  selection = "237"    # cursor row and focused parameter background
+
 [Gist]
   file_name = "pet-snippet.toml"   # specify gist file name
   access_token = ""                # your access token
@@ -422,6 +435,13 @@ Run `pet configure`
 ```
 
 Keys are matched case-insensitively, so `snippetfile` and `SnippetFile` set the same option.
+
+Theme colours are 256-colour indexes (`"212"`) or hex values (`"#ff79c6"`). A
+colour left out keeps its default, so an older config without a `[Theme]`
+section still looks right. `color = true` enables the description, command and
+tag colours. The accent is always used, because it marks the prompt, the cursor
+and the parameters. The picker and the parameter form share the palette.
+The default config written by `pet configure` contains every key.
 
 ## Multi directory and multi file setup
 
@@ -453,11 +473,11 @@ A main `snippetfile` is required to add snippets. The directories in `snippetdir
 ## Picker
 
 The picker is built in, so pet no longer needs fzf or peco. Type to filter on
-the description, command and tags. Matches are listed in description and
-command columns. The command under the cursor is shown in full directly below
-the list, with its tags below it and its parameters highlighted in pink just
-as they are in the parameter form. The match count is shown at the top right
-of the search line.
+the description, command and tags. Matching ignores case. Matches are listed
+in description and command columns. The command under the cursor is shown in
+full in a preview pane below the list, with its tags below it and its
+parameters highlighted in the accent colour just as they are in the parameter
+form. The match count is shown at the top right of the search line.
 
 | Key | Action |
 | --- | --- |
@@ -472,7 +492,7 @@ of the search line.
 | `esc`, `ctrl+c` | cancel |
 
 `--query` sets the initial filter. `--color` (or `color = true`) colours the
-description, command and tags.
+description, command and tags. Colours come from the `[Theme]` section.
 
 The picker is drawn on stderr in the alternate screen, so `pet search` only
 writes the chosen command to stdout. That keeps shell bindings and `pet exec`
