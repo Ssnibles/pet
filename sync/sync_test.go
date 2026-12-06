@@ -43,12 +43,12 @@ func newStore(t *testing.T, content string, mtime time.Time) snippet.Store {
 	return snippet.Store{File: file}
 }
 
-func TestAutoSyncDownloadsWhenRemoteIsNewer(t *testing.T) {
+func TestSyncDownloadsWhenRemoteIsNewer(t *testing.T) {
 	now := time.Now()
 	store := newStore(t, "old", now.Add(-time.Hour))
 	client := &fakeClient{remote: &Remote{Content: "new", UpdatedAt: now}}
 
-	require.NoError(t, AutoSync(context.Background(), client, store))
+	require.NoError(t, Sync(context.Background(), client, store))
 
 	got, err := os.ReadFile(store.File)
 	require.NoError(t, err)
@@ -56,25 +56,25 @@ func TestAutoSyncDownloadsWhenRemoteIsNewer(t *testing.T) {
 	assert.Equal(t, 0, client.uploads)
 }
 
-func TestAutoSyncUploadsWhenLocalIsNewer(t *testing.T) {
+func TestSyncUploadsWhenLocalIsNewer(t *testing.T) {
 	now := time.Now()
 	store := newStore(t, "", now)
 	require.NoError(t, os.WriteFile(store.File, []byte("[[Snippets]]\n  Description = \"a\"\n"), 0o600))
 	require.NoError(t, os.Chtimes(store.File, now, now))
 	client := &fakeClient{remote: &Remote{Content: "old", UpdatedAt: now.Add(-time.Hour)}}
 
-	require.NoError(t, AutoSync(context.Background(), client, store))
+	require.NoError(t, Sync(context.Background(), client, store))
 
 	assert.Equal(t, 1, client.uploads)
 	assert.Contains(t, client.uploaded, "Description = 'a'")
 }
 
-func TestAutoSyncDoesNothingWhenTimesMatch(t *testing.T) {
+func TestSyncDoesNothingWhenTimesMatch(t *testing.T) {
 	now := time.Now()
 	store := newStore(t, "same", now)
 	client := &fakeClient{remote: &Remote{Content: "same", UpdatedAt: now}}
 
-	require.NoError(t, AutoSync(context.Background(), client, store))
+	require.NoError(t, Sync(context.Background(), client, store))
 
 	assert.Equal(t, 0, client.uploads)
 	got, err := os.ReadFile(store.File)
@@ -82,48 +82,64 @@ func TestAutoSyncDoesNothingWhenTimesMatch(t *testing.T) {
 	assert.Equal(t, "same", string(got))
 }
 
-func TestAutoSyncDownloadsWhenLocalIsMissing(t *testing.T) {
+func TestSyncDownloadsWhenLocalIsMissing(t *testing.T) {
 	dir := t.TempDir()
 	store := snippet.Store{File: filepath.Join(dir, "snippet.toml")}
 	client := &fakeClient{remote: &Remote{Content: "remote"}}
 
-	require.NoError(t, AutoSync(context.Background(), client, store))
+	require.NoError(t, Sync(context.Background(), client, store))
 
 	got, err := os.ReadFile(store.File)
 	require.NoError(t, err)
 	assert.Equal(t, "remote", string(got))
 }
 
-func TestAutoSyncDownloadsWhenLocalIsEmpty(t *testing.T) {
+func TestSyncDownloadsWhenLocalIsEmpty(t *testing.T) {
 	now := time.Now()
 	store := newStore(t, "", now)
 	client := &fakeClient{remote: &Remote{Content: "remote", UpdatedAt: now.Add(-time.Hour)}}
 
-	require.NoError(t, AutoSync(context.Background(), client, store))
+	require.NoError(t, Sync(context.Background(), client, store))
 
 	got, err := os.ReadFile(store.File)
 	require.NoError(t, err)
 	assert.Equal(t, "remote", string(got))
 }
 
-func TestAutoSyncSkipsWhenRemoteIsEmpty(t *testing.T) {
+func TestSyncSkipsWhenRemoteIsEmpty(t *testing.T) {
 	store := newStore(t, "local", time.Now().Add(-time.Hour))
 	client := &fakeClient{remote: &Remote{UpdatedAt: time.Now()}}
 
-	assert.ErrorContains(t, AutoSync(context.Background(), client, store), "remote snippet is empty")
+	assert.ErrorContains(t, Sync(context.Background(), client, store), "remote snippet is empty")
 }
 
-func TestAutoSyncPropagatesClientError(t *testing.T) {
+func TestSyncPropagatesClientError(t *testing.T) {
 	store := newStore(t, "local", time.Now())
 	want := errors.New("boom")
 	client := &fakeClient{remoteErr: want}
 
-	assert.ErrorIs(t, AutoSync(context.Background(), client, store), want)
+	assert.ErrorIs(t, Sync(context.Background(), client, store), want)
 }
 
-func TestAutoSyncRequiresSnippetFile(t *testing.T) {
+func TestSyncDoesNothingWhenBothSidesAreEmpty(t *testing.T) {
+	store := newStore(t, "", time.Now())
+	client := &fakeClient{remote: &Remote{}}
+
+	require.NoError(t, Sync(context.Background(), client, store))
+	assert.Equal(t, 0, client.uploads)
+}
+
+func TestSyncDoesNothingWhenBothSidesAreMissing(t *testing.T) {
+	store := snippet.Store{File: filepath.Join(t.TempDir(), "snippet.toml")}
+	client := &fakeClient{remote: &Remote{}}
+
+	require.NoError(t, Sync(context.Background(), client, store))
+	assert.Equal(t, 0, client.uploads)
+}
+
+func TestSyncRequiresSnippetFile(t *testing.T) {
 	client := &fakeClient{remote: &Remote{Content: "remote"}}
-	err := AutoSync(context.Background(), client, snippet.Store{})
+	err := Sync(context.Background(), client, snippet.Store{})
 	assert.ErrorContains(t, err, "no snippet file configured")
 }
 
@@ -182,6 +198,18 @@ func TestNewClientSelectsBackend(t *testing.T) {
 			},
 			wantErr: "invalid base_url",
 		},
+		{
+			name: "backend is case-insensitive",
+			cfg: &config.Config{
+				General: config.General{Backend: "GitLab"},
+				GitLab:  config.GitLab{AccessToken: "token"},
+			},
+		},
+		{
+			name:    "unknown backend",
+			cfg:     &config.Config{General: config.General{Backend: "gti"}},
+			wantErr: "unknown sync backend",
+		},
 	}
 
 	for _, tt := range tests {
@@ -203,6 +231,21 @@ func TestNewClientUsesEnvironmentToken(t *testing.T) {
 	client, err := NewClient(&config.Config{General: config.General{Backend: "gist"}})
 	require.NoError(t, err)
 	assert.NotNil(t, client)
+}
+
+func TestClientsFillRemoteDefaults(t *testing.T) {
+	gist, err := NewGistClient(GistOptions{Token: "token"})
+	require.NoError(t, err)
+	assert.Equal(t, config.DefaultRemoteFile, gist.(*gistClient).fileName)
+
+	ghe, err := NewGHEGistClient(GistOptions{Token: "token"})
+	require.NoError(t, err)
+	assert.Equal(t, config.DefaultRemoteFile, ghe.(*gistClient).fileName)
+
+	gl, err := NewGitLabClient(GitLabOptions{Token: "token"})
+	require.NoError(t, err)
+	assert.Equal(t, config.DefaultRemoteFile, gl.(*gitlabClient).fileName)
+	assert.Equal(t, "private", gl.(*gitlabClient).visibility)
 }
 
 func TestFirstNonEmpty(t *testing.T) {

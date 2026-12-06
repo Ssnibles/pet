@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/knqyf263/pet/config"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
@@ -35,6 +36,12 @@ type gitlabClient struct {
 
 // NewGitLabClient returns a client for GitLab snippets.
 func NewGitLabClient(o GitLabOptions) (Client, error) {
+	if o.FileName == "" {
+		o.FileName = config.DefaultRemoteFile
+	}
+	if o.Visibility == "" {
+		o.Visibility = "private"
+	}
 	if o.Token == "" {
 		return nil, fmt.Errorf("%w: create a token at "+
 			"https://gitlab.com/-/user_settings/personal_access_tokens, set "+

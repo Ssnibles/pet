@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/knqyf263/pet/config"
@@ -29,7 +30,7 @@ var ErrNoToken = errors.New("access token is empty")
 
 // NewClient returns the client for the configured backend.
 func NewClient(cfg *config.Config) (Client, error) {
-	switch cfg.General.Backend {
+	switch strings.ToLower(cfg.General.Backend) {
 	case "gitlab":
 		return NewGitLabClient(GitLabOptions{
 			Token:      firstNonEmpty(cfg.GitLab.AccessToken, os.Getenv(GitLabTokenEnv)),
@@ -50,7 +51,7 @@ func NewClient(cfg *config.Config) (Client, error) {
 			UploadURL: cfg.GHEGist.UploadUrl,
 			TokenEnv:  GHEGistTokenEnv,
 		})
-	default:
+	case "", "gist":
 		return NewGistClient(GistOptions{
 			Token:    firstNonEmpty(cfg.Gist.AccessToken, os.Getenv(GistTokenEnv)),
 			FileName: cfg.Gist.FileName,
@@ -58,12 +59,14 @@ func NewClient(cfg *config.Config) (Client, error) {
 			Public:   cfg.Gist.Public,
 			TokenEnv: GistTokenEnv,
 		})
+	default:
+		return nil, fmt.Errorf("unknown sync backend %q, use gist, ghe or gitlab", cfg.General.Backend)
 	}
 }
 
-// AutoSync makes the local snippet file and the remote copy agree. The file
-// that changed most recently wins.
-func AutoSync(ctx context.Context, client Client, store snippet.Store) error {
+// Sync makes the local snippet file and the remote copy agree. The file that
+// changed most recently wins.
+func Sync(ctx context.Context, client Client, store snippet.Store) error {
 	remote, err := client.GetSnippet(ctx)
 	if err != nil {
 		return err
@@ -77,13 +80,13 @@ func AutoSync(ctx context.Context, client Client, store snippet.Store) error {
 	fi, err := os.Stat(file)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return download(store, remote.Content)
+			return downloadOrNothing(store, remote.Content)
 		}
 		return fmt.Errorf("stat snippet file: %w", err)
 	}
 
 	if fi.Size() == 0 {
-		return download(store, remote.Content)
+		return downloadOrNothing(store, remote.Content)
 	}
 
 	local := fi.ModTime().UTC().Truncate(time.Second)
@@ -118,6 +121,17 @@ func upload(ctx context.Context, client Client, store snippet.Store) error {
 
 	fmt.Println("Upload success")
 	return nil
+}
+
+// downloadOrNothing downloads remote content, but treats an empty remote and
+// an empty local file as already in sync. That is the state of a new install
+// before any snippet has been added.
+func downloadOrNothing(store snippet.Store, content string) error {
+	if content == "" {
+		fmt.Println("Nothing to sync")
+		return nil
+	}
+	return download(store, content)
 }
 
 // download writes the remote content to the main snippet file.

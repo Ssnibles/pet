@@ -10,6 +10,7 @@ import (
 
 	"github.com/briandowns/spinner"
 	"github.com/google/go-github/v74/github"
+	"github.com/knqyf263/pet/config"
 	"golang.org/x/oauth2"
 )
 
@@ -41,6 +42,9 @@ type gistClient struct {
 
 // NewGistClient returns a client for a gist on github.com.
 func NewGistClient(o GistOptions) (Client, error) {
+	if o.FileName == "" {
+		o.FileName = config.DefaultRemoteFile
+	}
 	if o.Token == "" {
 		return nil, fmt.Errorf("%w: create a token at "+
 			"https://github.com/settings/tokens/new (gist scope), set access_token "+
@@ -63,6 +67,9 @@ func NewGistClient(o GistOptions) (Client, error) {
 
 // NewGHEGistClient returns a client for a gist on GitHub Enterprise.
 func NewGHEGistClient(o GistOptions) (Client, error) {
+	if o.FileName == "" {
+		o.FileName = config.DefaultRemoteFile
+	}
 	if o.Token == "" {
 		return nil, fmt.Errorf("%w: create a token on your GitHub Enterprise host "+
 			"(gist scope), set access_token in the config, or export $%s",

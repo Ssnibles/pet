@@ -8,9 +8,9 @@ func newConfigureCmd(o *options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "configure",
 		Short: "Edit config file",
-		Long:  "Edit config file (default: opened by vim)",
+		Long:  "Edit config file in the configured editor.",
 		RunE: func(*cobra.Command, []string) error {
-			return o.runner().edit(o.config.General.Editor, o.configFile, 0)
+			return o.runner().edit(o.editor(), o.configFile, 0)
 		},
 	}
 }
