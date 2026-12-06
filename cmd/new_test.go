@@ -207,3 +207,40 @@ func TestAutoSyncNeedsCredentials(t *testing.T) {
 
 	assert.ErrorIs(t, o.autoSync(), petSync.ErrNoToken)
 }
+
+func TestCreateSnippetConfirms(t *testing.T) {
+	o := testOptions(t, "cat")
+
+	var out bytes.Buffer
+	require.NoError(t, o.createSnippet(mockInput("a description\n"), &out, []string{"echo", "hi"}))
+	assert.Contains(t, out.String(), "Added: a description")
+}
+
+func TestDropEmptySnippets(t *testing.T) {
+	o := testOptions(t, "cat",
+		snippet.SnippetInfo{Description: "keep me", Command: "echo hi"},
+		snippet.SnippetInfo{},
+		snippet.SnippetInfo{Command: "echo only a command"},
+	)
+
+	require.NoError(t, o.dropEmptySnippets())
+
+	list := readSnippets(t, o.config.General.SnippetFile)
+	require.Len(t, list.Snippets, 2)
+	assert.Equal(t, "keep me", list.Snippets[0].Description)
+	assert.Equal(t, "echo only a command", list.Snippets[1].Command)
+}
+
+func TestDropEmptySnippetsLeavesAFullFileAlone(t *testing.T) {
+	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "keep me", Command: "echo hi"})
+	file := o.config.General.SnippetFile
+
+	require.NoError(t, o.dropEmptySnippets())
+
+	before, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.NoError(t, o.dropEmptySnippets())
+	after, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after), "nothing is rewritten when there is nothing to drop")
+}

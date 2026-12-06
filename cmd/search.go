@@ -33,9 +33,13 @@ func (o *options) runSearch(out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if len(picked.commands) == 0 {
+		return nil
+	}
 
-	// alt+enter in the form, or --raw: hand the command back for the shell.
-	if picked.insert {
+	// alt+enter in the form, or --raw which skips the form: hand the
+	// command back for the shell.
+	if picked.insert || o.flags.raw {
 		fmt.Fprint(out, strings.Join(picked.commands, o.flags.delimiter))
 		if file, ok := out.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
 			fmt.Fprintln(out)

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/fatih/color"
 	"github.com/knqyf263/pet/snippet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -138,7 +139,10 @@ func TestPickerRawCommandsSkipTheForm(t *testing.T) {
 	picked, err := o.picker().commands(nil, true, runHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo <a>"}, picked.commands)
-	assert.True(t, picked.insert, "raw hands the command back instead of running it")
+
+	// raw only skips the form; search decides from its own --raw flag whether
+	// to print, and clip still copies.
+	assert.False(t, picked.insert)
 }
 
 func TestPickerWithoutRawAsksToRun(t *testing.T) {
@@ -158,7 +162,7 @@ func TestPickerWithoutRawAsksToRun(t *testing.T) {
 func TestRenderLine(t *testing.T) {
 	s := snippet.SnippetInfo{Description: "desc", Command: "echo a\necho b", Tag: []string{"one"}}
 
-	assert.Equal(t, "[desc]: echo a\\necho b #one", renderLine(s, snippet.DefaultFormat, false))
+	assert.Equal(t, "[desc]: echo a\\necho b #one", renderLine(s, "[$description]: $command $tags", false))
 	assert.Equal(t, "echo a\\necho b", renderLine(s, "$command", false))
 }
 
@@ -192,4 +196,41 @@ func TestIsCancel(t *testing.T) {
 	}
 
 	assert.False(t, isCancel(exec.Command("sh", "-c", "exit 3").Run()))
+}
+
+func TestPickerMatchesWhenThePickerStripsColour(t *testing.T) {
+	requirePOSIX(t)
+
+	// fzf --ansi prints the selected line without the codes pet sent it.
+	o := testOptions(t, "sed 's/\\x1b\\[[0-9;]*m//g' | head -n 1",
+		snippet.SnippetInfo{Description: "one", Command: "echo one"})
+
+	wasNoColor := color.NoColor
+	color.NoColor = false
+	t.Cleanup(func() { color.NoColor = wasNoColor })
+	o.flags.color = true
+
+	picked, err := o.picker().selected(true, nil)
+	require.NoError(t, err)
+	require.Len(t, picked, 1)
+	assert.Equal(t, "echo one", picked[0].Command)
+}
+
+func TestPickerReportsNoSnippets(t *testing.T) {
+	requirePOSIX(t)
+
+	o := testOptions(t, "cat")
+	_, err := o.picker().selected(true, nil)
+	assert.ErrorContains(t, err, "no snippets yet")
+}
+
+func TestPickerReportsATagWithNoMatches(t *testing.T) {
+	requirePOSIX(t)
+
+	o := testOptions(t, "cat",
+		snippet.SnippetInfo{Description: "one", Command: "cmd", Tag: []string{"a"}})
+	o.flags.tag = "b"
+
+	_, err := o.picker().selected(true, nil)
+	assert.ErrorContains(t, err, "no snippets tagged b")
 }

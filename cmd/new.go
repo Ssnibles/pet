@@ -193,6 +193,8 @@ func (o *options) createSnippet(in io.ReadCloser, out io.Writer, args []string) 
 		return err
 	}
 
+	fmt.Fprintf(out, "Added: %s\n", newSnippet.Description)
+
 	return o.autoSync()
 }
 
@@ -219,7 +221,34 @@ func (o *options) createInEditor(list *snippet.Snippets) error {
 	if err := o.runner().edit(o.config.General.Editor, file, line); err != nil {
 		return err
 	}
+
+	if err := o.dropEmptySnippets(); err != nil {
+		return err
+	}
 	return o.autoSync()
+}
+
+// dropEmptySnippets removes the blocks that an editor session left blank, so
+// quitting without writing anything does not add junk to the file.
+func (o *options) dropEmptySnippets() error {
+	list, err := o.store().Load(false)
+	if err != nil {
+		return err
+	}
+
+	kept := make([]snippet.SnippetInfo, 0, len(list.Snippets))
+	for _, s := range list.Snippets {
+		if s.Description != "" || s.Command != "" {
+			kept = append(kept, s)
+		}
+	}
+
+	if len(kept) == len(list.Snippets) {
+		return nil
+	}
+
+	list.Snippets = kept
+	return list.Save(o.config.General.SnippetFile)
 }
 
 // lastSnippetLine returns the line number of the last [[Snippets]] header.

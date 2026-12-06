@@ -21,7 +21,7 @@ func newListCmd(o *options) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.flags.oneLine, "oneline", false, "display snippets in one line")
 	cmd.Flags().StringVarP(&o.flags.tag, "tags", "t", "",
-		"list by specified tags as comma separated values")
+		"filter by tag (comma separated)")
 	return cmd
 }
 

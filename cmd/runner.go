@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 )
@@ -33,4 +34,14 @@ func (r runner) edit(editor, file string, line int) error {
 		return errors.New("no editor configured, set editor in the config")
 	}
 	return r.run(editorCommand(editor, file, line), os.Stdin, os.Stdout)
+}
+
+// ExitStatus reports that a command pet ran exited non-zero. pet adopts the
+// status and prints nothing, because the command has already explained itself.
+type ExitStatus struct {
+	Code int
+}
+
+func (e *ExitStatus) Error() string {
+	return fmt.Sprintf("command exited with status %d", e.Code)
 }

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -35,7 +34,7 @@ func (o *options) runEdit() error {
 			return err
 		}
 		if file == "" {
-			return errors.New("no snippet file selected")
+			return nil
 		}
 	}
 

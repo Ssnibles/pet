@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -23,6 +24,12 @@ import (
 
 func main() {
 	if err := cmd.Execute(); err != nil {
+		// A command pet ran failed: take its status, do not add an error line.
+		var status *cmd.ExitStatus
+		if errors.As(err, &status) {
+			os.Exit(status.Code)
+		}
+
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -139,12 +139,17 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "shift+tab", "up", "ctrl+k":
 			m.move(-1)
 			return m, nil
-		case "left":
-			m.cycle(-1)
-			return m, nil
-		case "right":
-			m.cycle(1)
-			return m, nil
+		case "left", "right":
+			// Cycling takes the arrow keys only where there is something to
+			// cycle; everywhere else they belong to the text cursor.
+			if len(m.fields[m.focus].options) > 1 {
+				delta := 1
+				if msg.String() == "left" {
+					delta = -1
+				}
+				m.cycle(delta)
+				return m, nil
+			}
 		}
 	}
 

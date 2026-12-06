@@ -13,9 +13,6 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// DefaultFormat is used when the config does not set one.
-const DefaultFormat = "[$description]: $command $tags"
-
 type Snippets struct {
 	Snippets []SnippetInfo
 }

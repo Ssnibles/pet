@@ -366,3 +366,17 @@ func TestFormHelpMentionsCyclingOnlyWhenUseful(t *testing.T) {
 	plain := testForm("echo <a> <b>", 60)
 	assert.NotContains(t, stripANSI(plain.View()), "left/right change")
 }
+
+func TestFormArrowsMoveTheCaretWithoutOptions(t *testing.T) {
+	m := testForm("echo <a>", 40)
+	m = press(m, "x", "y", "left", "Z")
+
+	assert.Equal(t, "xZy", m.fields[0].input.Value(), "left moves the caret, it does not cycle")
+}
+
+func TestFormArrowsCycleWithOptions(t *testing.T) {
+	m := testForm("echo <a=|_one_||_two_|>", 40)
+	m = press(m, "left")
+
+	assert.Equal(t, "two", m.fields[0].input.Value(), "left cycles when there is something to cycle")
+}

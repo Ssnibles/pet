@@ -60,7 +60,8 @@ func NewRootCmd() *cobra.Command {
 
 	root.PersistentFlags().StringVar(&o.configFile, "config", "",
 		"config file (default is $HOME/.config/pet/config.toml)")
-	root.PersistentFlags().BoolVar(&o.flags.debug, "debug", false, "debug mode")
+	root.PersistentFlags().BoolVar(&o.flags.debug, "debug", false,
+		"show the snippet file in pet list")
 
 	root.AddCommand(
 		newVersionCmd(),

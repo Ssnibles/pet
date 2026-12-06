@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -55,9 +56,6 @@ type selection struct {
 
 // commands returns the picked commands. When a single snippet was picked and
 // raw is false, the parameter form is shown first.
-//
-// raw skips the form, so there has been no key to choose between running and
-// inserting: the caller gets the command text as it always did.
 func (p picker) commands(args []string, raw bool, hints formHints) (selection, error) {
 	picked, err := p.selected(true, args)
 	if err != nil {
@@ -77,9 +75,6 @@ func (p picker) commands(args []string, raw bool, hints formHints) (selection, e
 	commands := make([]string, 0, len(picked))
 	for _, s := range picked {
 		commands = append(commands, s.Command)
-	}
-	if raw {
-		return selection{commands: commands, insert: true}, nil
 	}
 	return selection{commands: commands}, nil
 }
@@ -107,6 +102,13 @@ func (p picker) selected(includeDirs bool, args []string) ([]snippet.SnippetInfo
 
 	if tags := splitTags(p.options.flags.tag); len(tags) > 0 {
 		list = list.FilterByTags(tags)
+		if len(list.Snippets) == 0 {
+			return nil, fmt.Errorf("no snippets tagged %s", strings.Join(tags, ", "))
+		}
+	}
+
+	if len(list.Snippets) == 0 {
+		return nil, errors.New("no snippets yet, add one with 'pet new'")
 	}
 
 	return p.show(list, args)
@@ -116,11 +118,11 @@ func (p picker) show(list *snippet.Snippets, args []string) ([]snippet.SnippetIn
 	format := p.options.config.General.SnippetFormat()
 	colour := p.options.flags.color || p.options.config.General.Color
 
-	lines := make([]string, 0, len(list.Snippets))
+	plain := make([]string, 0, len(list.Snippets))
 	var input strings.Builder
 	for _, s := range list.Snippets {
 		line := renderLine(s, format, colour)
-		lines = append(lines, line)
+		plain = append(plain, stripANSI(line))
 		input.WriteString(line)
 		input.WriteByte('\n')
 	}
@@ -141,11 +143,21 @@ func (p picker) show(list *snippet.Snippets, args []string) ([]snippet.SnippetIn
 		if line == "" {
 			continue
 		}
-		if i := slices.Index(lines, line); i >= 0 {
+		// Pickers that understand colour print the line without it, so match
+		// on the plain text.
+		if i := slices.Index(plain, stripANSI(line)); i >= 0 {
 			picked = append(picked, list.Snippets[i])
 		}
 	}
 	return picked, nil
+}
+
+var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+
+// stripANSI removes colour codes so a picker that drops them still matches the
+// line pet sent it.
+func stripANSI(line string) string {
+	return ansiPattern.ReplaceAllString(line, "")
 }
 
 func renderLine(s snippet.SnippetInfo, format string, colour bool) string {

@@ -33,6 +33,9 @@ func (o *options) runClip() error {
 	if err != nil {
 		return err
 	}
+	if len(picked.commands) == 0 {
+		return nil
+	}
 
 	command := strings.Join(picked.commands, o.flags.delimiter)
 

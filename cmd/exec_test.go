@@ -44,13 +44,13 @@ func TestExecSilentHidesTheCommand(t *testing.T) {
 	assert.Equal(t, "one\n", out.String())
 }
 
-func TestExecWithoutSelectionRunsNothing(t *testing.T) {
+func TestExecWithoutSelectionDoesNothing(t *testing.T) {
 	requirePOSIX(t)
 	o := testOptions(t, "false", snippet.SnippetInfo{Description: "one", Command: "echo one"})
 
 	var out bytes.Buffer
 	require.NoError(t, o.exec(mockInput(""), &out))
-	assert.Equal(t, "> \n", out.String())
+	assert.Empty(t, out.String(), "a cancelled picker prints nothing")
 }
 
 func TestExecReportsTheSelectCommandFailure(t *testing.T) {
@@ -79,4 +79,13 @@ func TestSearchRunsTheCommandWithoutRaw(t *testing.T) {
 	require.NoError(t, o.runSearch(&out))
 	assert.Contains(t, out.String(), "> echo one")
 	assert.Contains(t, out.String(), "\none\n", "the command ran")
+}
+
+func TestClipWithoutSelectionLeavesTheClipboardAlone(t *testing.T) {
+	requirePOSIX(t)
+	o := testOptions(t, "false", snippet.SnippetInfo{Description: "one", Command: "echo one"})
+
+	// Picking nothing must return before clipboard.WriteAll(""), which would
+	// empty the clipboard.
+	require.NoError(t, o.runClip())
 }

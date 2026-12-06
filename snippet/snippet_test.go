@@ -252,6 +252,6 @@ func TestDisplayHelpers(t *testing.T) {
 	assert.Equal(t, "#one #two", s.DisplayTags())
 
 	assert.Equal(t, "[desc]: cmd #one #two",
-		FormatLine(DefaultFormat, "desc", "cmd", "#one #two"))
+		FormatLine("[$description]: $command $tags", "desc", "cmd", "#one #two"))
 	assert.Equal(t, "no placeholders", FormatLine("no placeholders", "d", "c", "t"))
 }

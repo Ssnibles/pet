@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,7 +21,8 @@ func newExecCmd(o *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.flags.color, "color", false, "enable colorized output (only fzf)")
-	cmd.Flags().BoolVarP(&o.flags.silent, "silent", "s", false, "suppress the command output")
+	cmd.Flags().BoolVarP(&o.flags.silent, "silent", "s", false,
+		"do not print the command before running it")
 	addQueryFlag(cmd, &o.flags)
 	addTagFilterFlag(cmd, &o.flags)
 	addDelimiterFlag(cmd, &o.flags)
@@ -30,6 +33,9 @@ func (o *options) exec(in io.ReadCloser, out io.Writer) error {
 	picked, err := o.picker().commands(o.pickerOptions(), false, runHints)
 	if err != nil {
 		return err
+	}
+	if len(picked.commands) == 0 {
+		return nil
 	}
 
 	if picked.insert {
@@ -46,5 +52,13 @@ func (o *options) runCommands(commands []string, out io.Writer) error {
 	if !o.flags.silent {
 		fmt.Fprintf(out, "> %s\n", command)
 	}
-	return o.runner().run(command, os.Stdin, out)
+
+	err := o.runner().run(command, os.Stdin, out)
+
+	// Adopt the status of the command rather than reporting it as a pet error.
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return &ExitStatus{Code: exitErr.ExitCode()}
+	}
+	return err
 }
