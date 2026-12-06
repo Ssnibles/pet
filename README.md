@@ -408,7 +408,7 @@ Run `pet configure`
   color = false                    # colour the snippet description, command and tags
 
 [Theme]
-  accent = "212"       # prompt, cursor bar and parameter values
+  accent = "212"       # prompt, cursor bar, parameters and query matches
   text = "252"         # selected row text and the key hints
   description = "245"  # description column
   command = "252"      # command column
@@ -473,11 +473,13 @@ A main `snippetfile` is required to add snippets. The directories in `snippetdir
 ## Picker
 
 The picker is built in, so pet no longer needs fzf or peco. Type to filter on
-the description, command and tags. Matching ignores case. Matches are listed
-in description and command columns. The command under the cursor is shown in
-full in a preview pane below the list, with its tags below it and its
-parameters highlighted in the accent colour just as they are in the parameter
-form. The match count is shown at the top right of the search line.
+the description, command and tags. Matching ignores case, and every occurrence
+of the query is highlighted in the accent colour. A fuzzy match falls back to
+the characters it aligned. Matches are listed in description and command
+columns. The command under the cursor is shown in full in a preview pane below
+the list, with its tags below it and its parameters highlighted in the accent
+colour just as they are in the parameter form. The match count is shown at the
+top right of the search line.
 
 | Key | Action |
 | --- | --- |
@@ -492,7 +494,8 @@ form. The match count is shown at the top right of the search line.
 | `esc`, `ctrl+c` | cancel |
 
 `--query` sets the initial filter. `--color` (or `color = true`) colours the
-description, command and tags. Colours come from the `[Theme]` section.
+description, command and tags, and highlights query matches. Colours come
+from the `[Theme]` section.
 
 The picker is drawn on stderr in the alternate screen, so `pet search` only
 writes the chosen command to stdout. That keeps shell bindings and `pet exec`
