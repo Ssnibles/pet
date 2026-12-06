@@ -67,6 +67,8 @@ set_picker() {
 printf 'First run\n'
 out=$("$bin" version)
 contains "version runs" "pet version" "$out"
+# version does not need the config, so ask list to create the first-run files.
+"$bin" list >/dev/null
 exists "config file is created" "$config"
 exists "snippet file is created" "$snippets"
 
@@ -87,7 +89,7 @@ out=$("$bin" search --raw)
 check "raw search returns the command text" "echo hello" "$out"
 
 out=$("$bin" search)
-contains "search runs the command" "hello" "$out"
+check "a captured search returns the command" "echo hello" "$out"
 
 set_picker 'sed -n 2p'
 out=$("$bin" search --raw)

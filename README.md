@@ -70,7 +70,7 @@ You can use variables (`<param>` or `<param=default_value>` ) in snippets.
 - Search snippets interactively
 - Run snippets directly.
 - Edit snippets easily (config is just a TOML file).
-- Sync snippets via Gist or GitLab Snippets automatically.
+- Sync snippets via a Gist, a GitHub Enterprise gist or a GitLab snippet.
 
 # Creating a snippet
 
@@ -114,13 +114,20 @@ The parameter form takes:
 | `shift+tab`, `up`, `ctrl+k` | previous parameter |
 | `left`, `right` | cycle through the default values of a parameter that has several |
 | `enter` | run the command |
-| `alt+enter` | insert the command as text instead of running it |
+| `alt+enter` | print the command as text, or insert it at the shell line when `pet search` is bound to a key |
 | `esc`, `ctrl+c` | cancel |
 
 `ctrl+enter` cannot be bound for the second action: a terminal sends the same
 character for `enter` and `ctrl+enter`, so pet has no way to tell them apart.
 `alt+enter` arrives as its own key, which is why it is the one bound here. For
 `pet clip` the first key copies to the clipboard instead of running.
+
+A process cannot edit the input line of the shell that started it. `pet search`
+prints the filled command to stdout; the shell binding captures it and puts it
+on the current line. When the output is captured, both form keys insert the
+command, because running it there would hand the shell the command's output.
+Running `pet search` directly only prints the command, and the form says `print`
+instead of `insert` so the difference is visible.
 
 The form shows the snippet description above the command, and the command is
 rebuilt from the values you type, so you can check the result before running
@@ -173,7 +180,7 @@ By adding the following config to `.bashrc`, you can search snippets and output 
 This will also allow you to execute the commands yourself, which will add them to your shell history! This is basically the only way we can manipulate shell history.
 This also allows you to *chain* commands! [Example here](https://github.com/knqyf263/pet/discussions/266)
 
-You can also customize the search and list commands with options, example `-t` or `--tags`, for example to only search the subset of snippets tagged with myjob `pet search -t myjob`.
+You can also customize the search and list commands with options, for example `-t` or `--tag` to only search the subset of snippets tagged with `myjob`: `pet search -t myjob`.
 
 ```
 cat .bashrc
@@ -200,8 +207,23 @@ bindkey '^s' pet-select
 ```
 
 ### fish
-See below for details.  
-https://github.com/otms61/fish-pet
+
+```fish
+function pet-select
+    set -l command (pet search --query (commandline -b) | string collect)
+    if test -n "$command"
+        commandline -r -- $command
+    end
+    commandline -f repaint
+end
+bind \cs pet-select
+bind -M insert \cs pet-select
+```
+
+The function captures `pet search`'s output, which is what turns the form keys
+into insertions at the prompt instead of plain prints. Change `\cs` if Ctrl+S
+is taken. There is also a third-party plugin at
+https://github.com/otms61/fish-pet.
 
 <img src="doc/pet03.gif" width="700">
 
@@ -338,7 +360,7 @@ Available Commands:
 
 Flags:
       --config string   config file (default is $HOME/.config/pet/config.toml)
-      --debug           debug mode
+      --debug           show the snippet file in pet list
   -h, --help            help for pet
 
 Use "pet [command] --help" for more information about a command.
@@ -374,11 +396,11 @@ Run `pet configure`
 
 ```
 [General]
-  snippetfile = "path/to/snippet"  # specify the main snippet file
-  snippetdirs = ["path/to/dir"]    # additional snippet directories (optional)
+  snippetfile = "~/.config/pet/snippet.toml"  # main snippet file
+  snippetdirs = ["~/snippets"]                # additional directories (optional)
   editor = "vim"                   # your favourite text editor
-  column = 40                      # column size for list command
-  selectcmd = "fzf"                # selector command for edit command (fzf or peco)
+  column = 40                      # column size for list --oneline
+  selectcmd = "fzf"                # command used to pick a snippet (fzf or peco)
   backend = "gist"                 # service used to sync snippets (gist, ghe or gitlab, default: gist)
   sortby = "description"           # sort order (recency (default), -recency, description, -description, command, -command, output, -output)
   cmd = ["sh", "-c"]               # command used to run a snippet
@@ -411,16 +433,6 @@ All `toml` files will be scraped and found snippets will be added.
 
 Example1: single directory
 
-```toml
-[GHEGist]
-  base_url = ""                   # GHE base URL
-  upload_url = ""                 # GHE upload URL (often the same as the base URL)
-  file_name = "pet-snippet.toml"  # specify gist file name
-  access_token = ""               # your access token
-  gist_id = ""                    # Gist ID
-  public = false                  # public or priate
-```
-
 ```
 $ pet configure
 [General]
@@ -438,9 +450,7 @@ $ pet configure
   snippetdirs = ["/path/to/some/snippets/", "/more/snippets/"]
 ...
 ```
- If `snippetfile` setting is omitted, new snippets will be added in a separate file to the first directory. The generated filename is time based.
-
-Snippet files in `snippetdirs` will not be added to Gist or GitLab. You've to do version control manually.
+A main `snippetfile` is required to add snippets. The directories in `snippetdirs` are read-only, so `pet new` writes to the main file and `pet sync` leaves the other files alone. Keep those files in version control yourself.
 
 
 ## Selector option
@@ -547,14 +557,12 @@ pet sync
 Upload success
 ```
 
-*Note: `-u` option is deprecated*
-
 ### GHE Gist
 
 To use Gist with GitHub Enterprise, you need to follow these steps:
 
 1. Obtain an Access Token: Visit your GitHub Enterprise settings page to create a new access token with just the "gist" scope. This is necessary to authenticate and interact with the Gist API on GitHub Enterprise.
-2. Set the Access Token: Assign the newly created access token to `access_token` in the `[GHEGist]` section of your configuration. Alternatively, you can use an environment variable named `$PET_GITHUB_ENTERPRISE_ACCESS_TOKEN` to manage your token securely.
+2. Set the Access Token: Assign the newly created access token to `access_token` in the `[GHEGist]` section of your configuration. Alternatively, you can use an environment variable named `$PET_GHE_ACCESS_TOKEN` to manage your token securely.
 3. Configure API Endpoints: Unlike the regular Gist config, you need to set `base_url` and `upload_url` to point to your GitHub Enterprise API endpoints. For example:
 
 ```toml
