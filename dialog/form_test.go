@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/cursor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,15 @@ var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
 // stripANSI removes styling, which lipgloss drops when not on a terminal.
 func stripANSI(s string) string {
 	return ansiPattern.ReplaceAllString(s, "")
+}
+
+// bodyLines returns the panel content, one plain entry per line.
+func bodyLines(m *form) []string {
+	lines := m.body()
+	for i := range lines {
+		lines[i] = stripANSI(lines[i])
+	}
+	return lines
 }
 
 func key(s string) tea.KeyMsg {
@@ -182,9 +192,10 @@ func TestFormResize(t *testing.T) {
 	m = next.(*form)
 
 	assert.Equal(t, 120, m.width)
-	// The value area is the terminal width minus the marker, the label column
-	// and a column to keep the cursor off the edge.
-	assert.Equal(t, 120-len("branch")-6, m.fields[0].input.Width)
+	// The value area is the panel content minus the marker, the label column
+	// and the gap between them.
+	assert.Equal(t, m.contentWidth()-len("branch")-5, m.fields[0].input.Width)
+	assert.Equal(t, 72, m.panelWidth(), "the popup stays narrow on a wide terminal")
 
 	next, _ = m.Update(tea.WindowSizeMsg{Width: 0})
 	assert.Equal(t, 120, next.(*form).width, "a zero width is ignored")
@@ -197,12 +208,12 @@ func TestFormNarrowTerminalKeepsSpaceForTheValue(t *testing.T) {
 
 func TestFormView(t *testing.T) {
 	m := newForm(Content{Description: "Git: current branch", Command: "echo <branch=main> <who=|_alice_||_bob_|>"},
-		ParseParams("echo <branch=main> <who=|_alice_||_bob_|>"), 70)
+		ParseParams("echo <branch=main> <who=|_alice_||_bob_|>"), 80)
 
-	plain := stripANSI(m.View())
+	plain := strings.Join(bodyLines(m), "\n")
 	assert.Contains(t, plain, "Git: current branch\n", "the description comes first")
 	assert.Contains(t, plain, "echo main alice", "the command is previewed with the defaults")
-	assert.Contains(t, plain, "> branch  main")
+	assert.Contains(t, plain, focusMarker+" branch  main")
 	assert.Contains(t, plain, "  who     alice  (1/2)")
 	assert.Contains(t, plain, "left/right change")
 	assert.Contains(t, plain, "esc cancel")
@@ -210,7 +221,7 @@ func TestFormView(t *testing.T) {
 
 func TestFormViewWithoutDescription(t *testing.T) {
 	m := testForm("echo <a=1>", 60)
-	assert.True(t, strings.HasPrefix(stripANSI(m.View()), "echo 1\n"), "the preview is the first line")
+	assert.Contains(t, bodyLines(m)[0], "echo 1", "the preview is the first line")
 }
 
 func TestFormPreviewFollowsTyping(t *testing.T) {
@@ -239,16 +250,16 @@ func TestFormPreviewShowsEmptyValues(t *testing.T) {
 	assert.Contains(t, stripANSI(m.View()), `find . -iname "main*_test.go"`)
 }
 
-func TestFormPreviewPlaceholderIsStyled(t *testing.T) {
+func TestFormPreviewColoursParameters(t *testing.T) {
 	previous := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
-	m := testForm("echo <a> <b=2>", 40)
-	view := m.View()
+	view := testForm("echo <a> <b=2>", 40).View()
 
-	assert.Contains(t, view, "\x1b[38;5;212m<a>\x1b[0m", "the empty parameter stands out")
-	assert.NotContains(t, view, "\x1b[38;5;212m<b>", "a filled one does not")
+	assert.Contains(t, view, "\x1b[1;38;5;212m<a>\x1b[0m", "an empty parameter shows its name")
+	assert.Contains(t, view, "\x1b[1;38;5;212m2\x1b[0m", "a filled value keeps the accent")
+	assert.Contains(t, view, "\x1b[38;5;252mecho \x1b[0m", "the command text uses its own colour")
 	assert.Contains(t, stripANSI(view), "echo <a> 2")
 }
 
@@ -273,18 +284,30 @@ func TestFormPreviewIsCappedToTheTerminal(t *testing.T) {
 	assert.LessOrEqual(t, strings.Count(plain, "\n")+1, 12, "the form stays inside the terminal")
 }
 
-func TestFormPreviewHasNoTrailingSpaces(t *testing.T) {
-	m := newForm(Content{Command: "echo <a>"}, []Parameter{{Name: "a", Value: "x"}}, 40)
+func TestFormRendersACentredPanel(t *testing.T) {
+	m := testForm("echo <a>", 60)
+	m.height = 20
 
-	first, _, _ := strings.Cut(stripANSI(m.View()), "\n")
-	assert.Equal(t, strings.TrimRight(first, " "), first, "the preview line is not padded")
+	view := stripANSI(m.View())
+	lines := strings.Split(view, "\n")
+	require.Len(t, lines, 20, "the frame fills the alternate screen")
+	for _, line := range lines {
+		assert.LessOrEqual(t, runewidth.StringWidth(line), 60)
+	}
+
+	for _, corner := range []string{"╭", "╮", "╰", "╯"} {
+		assert.Contains(t, view, corner, "the panel has rounded corners")
+	}
+
+	margin := (m.width - m.panelWidth()) / 2
+	assert.Contains(t, view, strings.Repeat(" ", margin)+"╭", "the panel is centred")
 }
 
 func TestFormViewHasOneLinePerParameter(t *testing.T) {
 	m := testForm("kubectl <verb=get> <kind=pods> <name=|_web_||_api_|>", 80)
 
 	// command, blank, three parameters, blank, help
-	assert.Equal(t, 7, strings.Count(m.View(), "\n")+1)
+	assert.Len(t, m.body(), 7)
 }
 
 func TestFormViewHidesOptionHintWithoutDefaults(t *testing.T) {
@@ -295,25 +318,41 @@ func TestFormViewHidesOptionHintWithoutDefaults(t *testing.T) {
 
 func TestFormViewMovesTheMarker(t *testing.T) {
 	m := testForm("echo <a=1> <b=2>", 60)
-	assert.Contains(t, stripANSI(m.View()), "> a  1")
+	assert.Contains(t, stripANSI(m.View()), focusMarker+" a  1")
 	assert.Contains(t, stripANSI(m.View()), "  b  2")
 
 	m = press(m, "tab")
 	assert.Contains(t, stripANSI(m.View()), "  a  1")
-	assert.Contains(t, stripANSI(m.View()), "> b  2")
+	assert.Contains(t, stripANSI(m.View()), focusMarker+" b  2")
 }
 
 func TestFormViewCounterFollowsTheValue(t *testing.T) {
 	m := testForm("echo <x=|_one_||_two_|>", 60)
-	assert.Contains(t, stripANSI(m.View()), "> x  one  (1/2)")
+	assert.Contains(t, stripANSI(m.View()), focusMarker+" x  one  (1/2)")
 
 	m = press(m, "right")
-	assert.Contains(t, stripANSI(m.View()), "> x  two  (2/2)")
+	assert.Contains(t, stripANSI(m.View()), focusMarker+" x  two  (2/2)")
+}
+
+func TestFormBlinkingCursorKeepsTheBand(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	m := testForm("echo <a>", 60)
+	m = press(m, "x")
+
+	visible := m.fieldLine(0)
+	m.fields[0].input.Cursor.Blink = true
+	hidden := m.fieldLine(0)
+
+	assert.Equal(t, ansi.Strip(visible), ansi.Strip(hidden), "the row does not shift")
+	assert.NotContains(t, hidden, "\x1b[0m ", "the band has no gap while the cursor is hidden")
 }
 
 func TestFormPreviewKeepsNewlines(t *testing.T) {
 	m := newForm(Content{Command: "echo a\necho <b>"}, []Parameter{{Name: "b", Value: "b"}}, 40)
-	assert.Contains(t, stripANSI(m.View()), "echo a\necho b")
+	assert.Contains(t, strings.Join(bodyLines(m), "\n"), "echo a\necho b")
 }
 
 func TestRunNeedsATerminal(t *testing.T) {
@@ -368,10 +407,10 @@ func TestFormHelpCollapsesTheSameAction(t *testing.T) {
 }
 
 func TestFormHelpMentionsCyclingOnlyWhenUseful(t *testing.T) {
-	m := testForm("echo <a> <b=|_one_||_two_|>", 60)
+	m := testForm("echo <a> <b=|_one_||_two_|>", 80)
 	assert.Contains(t, stripANSI(m.View()), "left/right change")
 
-	plain := testForm("echo <a> <b>", 60)
+	plain := testForm("echo <a> <b>", 80)
 	assert.NotContains(t, stripANSI(plain.View()), "left/right change")
 }
 
@@ -387,4 +426,15 @@ func TestFormArrowsCycleWithOptions(t *testing.T) {
 	m = press(m, "left")
 
 	assert.Equal(t, "two", m.fields[0].input.Value(), "left cycles when there is something to cycle")
+}
+
+func TestFormFocusedRowFitsThePanel(t *testing.T) {
+	m := testForm("rg -n --hidden --glob '!.git' '<query=TODO|FIXME|HACK>' '<path=.>'", 100)
+
+	// The input draws its cursor past the end of its width, so the band would
+	// wrap onto the next line if the row were one cell too wide.
+	assert.Equal(t, m.contentWidth(), ansi.StringWidth(m.fieldLine(0)))
+	for i, line := range m.body() {
+		assert.LessOrEqual(t, ansi.StringWidth(line), m.contentWidth(), "line %d is too wide", i)
+	}
 }

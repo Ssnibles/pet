@@ -1,6 +1,7 @@
 package dialog
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,9 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/knqyf263/pet/theme"
+	"github.com/knqyf263/pet/wrap"
 	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 )
@@ -17,16 +21,10 @@ import (
 // ErrCanceled is returned when the user leaves the form without filling it in.
 var ErrCanceled = errors.New("canceled")
 
-var (
-	titleStyle       = lipgloss.NewStyle().Bold(true)
-	focusedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
-	placeholderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("212"))
-	dimStyle         = lipgloss.NewStyle().Faint(true)
-)
-
 const (
 	defaultWidth  = 60
 	defaultHeight = 24
+	focusMarker   = "▌"
 )
 
 // Content is what the form shows above the parameters: the description, the
@@ -38,6 +36,8 @@ type Content struct {
 	// EnterHint and InsertHint default to "run" and "insert".
 	EnterHint  string
 	InsertHint string
+	// Theme is the colour palette. The zero value uses the default palette.
+	Theme theme.Theme
 }
 
 // Result is what the user committed to.
@@ -60,6 +60,7 @@ type field struct {
 // form is the bubbletea model for filling in snippet parameters.
 type form struct {
 	content     Content
+	styles      theme.Styles
 	height      int
 	fields      []field
 	focus       int
@@ -76,7 +77,12 @@ func newForm(content Content, params []Parameter, width int) *form {
 		width = defaultWidth
 	}
 
-	f := &form{content: content, width: width, height: defaultHeight}
+	f := &form{
+		content: content,
+		styles:  content.Theme.Styles(),
+		width:   width,
+		height:  defaultHeight,
+	}
 	for _, p := range params {
 		f.labels = max(f.labels, runewidth.StringWidth(p.Name))
 	}
@@ -100,6 +106,7 @@ func newForm(content Content, params []Parameter, width int) *form {
 	if len(f.fields) > 0 {
 		f.fields[0].input.Focus()
 	}
+	f.focusStyles()
 	return f
 }
 
@@ -163,10 +170,18 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *form) View() string {
+	// Width counts the padding but not the border, so add the padding back.
+	width := m.contentWidth() + m.styles.Panel.GetHorizontalPadding()
+	panel := m.styles.Panel.Width(width).Render(strings.Join(m.body(), "\n"))
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panel)
+}
+
+// body is the text inside the panel, one entry per line.
+func (m *form) body() []string {
 	var lines []string
 
-	if description := runewidth.Truncate(m.content.Description, m.width, "..."); description != "" {
-		lines = append(lines, titleStyle.Render(description))
+	if description := runewidth.Truncate(m.content.Description, m.contentWidth(), "..."); description != "" {
+		lines = append(lines, m.styles.Description.Render(description))
 	}
 	lines = append(lines, m.previewLines()...)
 
@@ -177,97 +192,112 @@ func (m *form) View() string {
 		lines = append(lines, m.fieldLine(i))
 	}
 
-	help := runewidth.Truncate(strings.Join(m.help(), "  "), m.width, "...")
-	lines = append(lines, "", dimStyle.Render(help))
-	return strings.Join(lines, "\n")
+	help := m.helpLine()
+	return append(lines, "", help)
 }
 
 // previewLines renders the command with the values typed so far, showing the
 // name of any parameter that is still empty. It wraps, and stops before the
-// form would grow past the terminal.
+// panel would grow past the terminal.
 func (m *form) previewLines() []string {
+	width := m.contentWidth()
 	preview := fill(m.content.Command, m.collect(), func(name string) string {
-		return placeholderStyle.Render("<" + name + ">")
-	})
-	wrapped := strings.Split(wrap(preview, m.width), "\n")
+		return m.styles.Accent.Render("<" + name + ">")
+	}, func(s string) string { return m.styles.Accent.Render(s) }, m.commandText)
+	wrapped := strings.Split(wrap.Text(preview, width), "\n")
 
-	limit := max(m.height-10, 3)
+	limit := m.previewHeight()
 	if len(wrapped) <= limit {
 		return wrapped
 	}
 
 	// Truncating has to go through lipgloss to keep the styling intact.
-	last := lipgloss.NewStyle().MaxWidth(max(m.width-3, 1)).Render(wrapped[limit-1])
+	last := lipgloss.NewStyle().MaxWidth(max(width-3, 1)).Render(wrapped[limit-1])
 	return append(wrapped[:limit-1], last+"...")
 }
 
-// wrap breaks text at the given width so a long command does not rely on the
-// terminal to wrap it, which would desynchronise the renderer.
-func wrap(text string, width int) string {
-	rendered := lipgloss.NewStyle().Width(width).Render(text)
-
-	lines := strings.Split(rendered, "\n")
+// commandText colours a preview segment one line at a time, because lipgloss
+// pads the lines of a multi-line block and would add spaces to the command.
+func (m *form) commandText(s string) string {
+	lines := strings.Split(s, "\n")
 	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " ")
+		lines[i] = m.styles.Command.Render(lines[i])
 	}
 	return strings.Join(lines, "\n")
 }
 
-// fieldLine renders one parameter as "marker label value (n/m)".
+// fieldLine renders one parameter as "marker label value (n/m)". The focused
+// row is a band with an accent bar, like the picker's cursor row.
 func (m *form) fieldLine(i int) string {
 	f := &m.fields[i]
+	label := padRight(f.name, m.labels)
+	counter := m.counter(i)
 
-	marker, label := "  ", dimStyle
 	if i == m.focus {
-		marker, label = "> ", focusedStyle
+		value := f.input.View()
+		if counter != "" {
+			value = strings.TrimRight(value, " ") + m.styles.Selection.Render("  "+counter)
+		}
+
+		cells := m.styles.Selection.Render(" " + label + "  ")
+		cells += value
+		padding := max(m.contentWidth()-1-ansi.StringWidth(cells), 0)
+		cells += m.styles.Selection.Render(strings.Repeat(" ", padding))
+		return m.styles.Accent.Render(focusMarker) + cells
 	}
 
-	value := f.input.View()
-	if i != m.focus {
-		value = dimStyle.Render(runewidth.Truncate(f.input.Value(), m.fieldsWidth, "..."))
-	}
-
-	line := marker + label.Render(padRight(f.name, m.labels)) + "  "
-	if counter := m.counter(i); counter != "" {
-		// The input pads its value to the full width, which would push the
-		// hint far to the right.
-		line += strings.TrimRight(value, " ") + dimStyle.Render("  "+counter)
-	} else {
-		line += value
+	value := runewidth.Truncate(f.input.Value(), m.fieldsWidth, "...")
+	line := "  " + m.styles.Description.Render(label) + "  " + m.styles.Command.Render(value)
+	if counter != "" {
+		line += m.styles.Dim.Render("  " + counter)
 	}
 	return line
 }
 
-// help lists the keys that do something in this form. Navigation is left out
-// because tab and the arrow keys are conventional, which keeps the line short
-// enough not to be truncated.
-func (m *form) help() []string {
-	enter := or(m.content.EnterHint, "run")
-	insert := or(m.content.InsertHint, "insert")
+// helpLine lists the keys that do something in this form. Tab and the arrow
+// keys are conventional, so only cycling needs a hint. The optional hints are
+// dropped on a narrow panel rather than wrapped.
+func (m *form) helpLine() string {
+	enter := cmp.Or(m.content.EnterHint, "run")
+	insert := cmp.Or(m.content.InsertHint, "insert")
 
-	keys := []string{"enter " + enter}
-	if insert != enter {
-		keys = append(keys, "alt+enter "+insert)
-	}
-	keys = append(keys, "esc cancel")
+	for _, optional := range []bool{true, false} {
+		keys := []string{m.hint("enter", enter)}
+		if optional && insert != enter {
+			keys = append(keys, m.hint("alt+enter", insert))
+		}
+		keys = append(keys, m.hint("esc", "cancel"))
+		if optional && m.hasOptions() {
+			keys = append([]string{m.hint("left/right", "change")}, keys...)
+		}
 
-	for i := range m.fields {
-		if len(m.fields[i].options) > 1 {
-			return append([]string{"left/right change"}, keys...)
+		line := strings.Join(keys, "   ")
+		if ansi.StringWidth(line) <= m.contentWidth() {
+			return line
 		}
 	}
-	return keys
+
+	// Even the two ways out do not fit, so cut the line instead.
+	keys := []string{m.hint("enter", enter), m.hint("esc", "cancel")}
+	return ansi.Truncate(strings.Join(keys, "   "), m.contentWidth(), "")
 }
 
-func or(value, fallback string) string {
-	if value == "" {
-		return fallback
+func (m *form) hasOptions() bool {
+	for i := range m.fields {
+		if len(m.fields[i].options) > 1 {
+			return true
+		}
 	}
-	return value
+	return false
+}
+
+// hint prints a key and its action, matching the picker's status line.
+func (m *form) hint(key, action string) string {
+	return m.styles.Text.Render(key) + " " + m.styles.Dim.Render(action)
 }
 
 func padRight(s string, width int) string {
-	if w := runewidth.StringWidth(s); w < width {
+	if w := ansi.StringWidth(s); w < width {
 		return s + strings.Repeat(" ", width-w)
 	}
 	return s
@@ -291,6 +321,21 @@ func (m *form) move(delta int) {
 
 	m.focus = (m.focus + delta + len(m.fields)) % len(m.fields)
 	m.fields[m.focus].input.Focus()
+	m.focusStyles()
+}
+
+// focusStyles dresses the focused field like the picker's cursor row, so the
+// text and its padding carry the selection band. The cursor keeps the band
+// while it blinks, too.
+func (m *form) focusStyles() {
+	for i := range m.fields {
+		m.fields[i].input.Cursor.Style = m.styles.Selection
+		m.fields[i].input.Cursor.TextStyle = m.styles.Selection
+		m.fields[i].input.TextStyle = lipgloss.NewStyle()
+	}
+	if len(m.fields) > 0 {
+		m.fields[m.focus].input.TextStyle = m.styles.Selection
+	}
 }
 
 // cycle changes the selected default of the focused field, if it has any.
@@ -336,8 +381,20 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 	// shell binding. Detect colour from that stream, not from the captured one.
 	lipgloss.SetColorProfile(lipgloss.NewRenderer(out).ColorProfile())
 
-	final, err := tea.NewProgram(newForm(content, params, 0),
-		tea.WithInput(in), tea.WithOutput(out)).Run()
+	initial := newForm(content, params, 0)
+	// Size the first frame before bubbletea sends its own size event, so the
+	// panel does not jump when the form opens.
+	if file, ok := in.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+		if width, height, err := term.GetSize(int(file.Fd())); err == nil {
+			initial.resize(width)
+			if height > 0 {
+				initial.height = height
+			}
+		}
+	}
+
+	final, err := tea.NewProgram(initial,
+		tea.WithAltScreen(), tea.WithInput(in), tea.WithOutput(out)).Run()
 	if err != nil {
 		return Result{}, fmt.Errorf("run parameter form: %w", err)
 	}
@@ -347,8 +404,6 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 		return Result{}, errors.New("unexpected form state")
 	}
 
-	clearForm(out, m.View())
-
 	if m.cancel {
 		return Result{}, ErrCanceled
 	}
@@ -356,25 +411,39 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 	return Result{Command: Fill(content.Command, m.collect()), Insert: m.insert}, nil
 }
 
-// clearForm removes the form from the screen. bubbletea keeps every line of its
-// last frame apart from the final one, which would otherwise be left behind
-// above the shell prompt.
-func clearForm(out io.Writer, view string) {
-	lines := strings.Count(view, "\n")
-	if lines == 0 {
-		return
-	}
-	fmt.Fprintf(out, "\r\033[%dA\033[0J", lines)
-}
-
-// updateWidths sizes the value area to what the terminal has left.
+// updateWidths sizes the value area to the panel content. One cell is left
+// for the cursor, which the input draws past the end of its width.
 func (m *form) updateWidths() {
-	// Two for the focus marker, two between label and value, two to keep the
-	// cursor cell off the last column so the line never wraps.
-	m.fieldsWidth = max(m.width-m.labels-6, 10)
+	// The bar, a space, the label, the gap and the cursor cell.
+	m.fieldsWidth = max(m.contentWidth()-m.labels-5, 10)
 	for i := range m.fields {
 		m.fields[i].input.Width = m.fieldsWidth
 	}
+}
+
+// panelWidth keeps the popup narrow on a wide terminal.
+func (m *form) panelWidth() int {
+	return min(max(m.width-4, 20), 72)
+}
+
+// contentWidth is the room inside the panel's border and padding.
+func (m *form) contentWidth() int {
+	return max(m.panelWidth()-m.styles.Panel.GetHorizontalFrameSize(), 10)
+}
+
+// previewHeight is the number of command lines left after the border, the
+// padding, the fields and the help line.
+func (m *form) previewHeight() int {
+	// The blank line before the help is always there. The fields add
+	// themselves and the blank line above them.
+	fixed := 2 + m.styles.Panel.GetVerticalFrameSize()
+	if len(m.fields) > 0 {
+		fixed += len(m.fields) + 1
+	}
+	if m.content.Description != "" {
+		fixed++
+	}
+	return max(m.height-fixed, 1)
 }
 
 // counter returns the "(n/m)" hint of a field with several defaults.

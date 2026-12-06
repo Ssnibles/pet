@@ -59,24 +59,34 @@ func HighlightParams(command string, param, text func(string) string) string {
 // Fill replaces every placeholder in command with the matching value. An
 // unfilled parameter becomes an empty string.
 func Fill(command string, params []Parameter) string {
-	return fill(command, params, func(string) string { return "" })
+	identity := func(s string) string { return s }
+	return fill(command, params, func(string) string { return "" }, identity, identity)
 }
 
 // fill replaces every placeholder with the value from params, or with
-// missing(name) when the parameter has no value.
-func fill(command string, params []Parameter, missing func(name string) string) string {
+// missing(name) when the parameter has no value. The value and the text around
+// it go through value() and text().
+func fill(command string, params []Parameter, missing, value, text func(string) string) string {
 	values := make(map[string]string, len(params))
 	for _, p := range params {
 		values[p.Name] = p.Value
 	}
 
-	return parameterRegex.ReplaceAllStringFunc(command, func(match string) string {
+	var out strings.Builder
+	last := 0
+	for _, loc := range parameterRegex.FindAllStringIndex(command, -1) {
+		out.WriteString(text(command[last:loc[0]]))
+		match := command[loc[0]:loc[1]]
 		name, _, _ := strings.Cut(match[1:len(match)-1], "=")
-		if value := values[name]; value != "" {
-			return value
+		if filled := values[name]; filled != "" {
+			out.WriteString(value(filled))
+		} else {
+			out.WriteString(missing(name))
 		}
-		return missing(name)
-	})
+		last = loc[1]
+	}
+	out.WriteString(text(command[last:]))
+	return out.String()
 }
 
 // Options returns the alternative default values of a parameter, or nil when
