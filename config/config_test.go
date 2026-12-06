@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/knqyf263/pet/theme"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,10 +51,14 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 	assert.Equal(t, DefaultRemoteFile, cfg.GHEGist.FileName)
 	assert.Equal(t, DefaultRemoteFile, cfg.GitLab.FileName)
 	assert.Equal(t, "private", cfg.GitLab.Visibility)
+	assert.Equal(t, theme.Default(), cfg.Theme)
 	assert.NotEmpty(t, cfg.General.Editor)
 
 	_, err = os.Stat(file)
 	assert.NoError(t, err, "the config file is written")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "[Theme]", "the theme is written out")
 	_, err = os.Stat(cfg.General.SnippetFile)
 	assert.NoError(t, err, "the snippet file is created")
 }
@@ -116,6 +121,21 @@ auto_sync = true
 	require.NoError(t, err)
 	assert.Equal(t, "remote.toml", cfg.Gist.FileName)
 	assert.True(t, cfg.Gist.AutoSync)
+}
+
+func TestLoadReadsTheTheme(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(file, []byte(`
+[Theme]
+accent = "45"
+selection = "#303030"
+`), 0o600))
+
+	cfg, err := Load(file)
+	require.NoError(t, err)
+	assert.Equal(t, "45", cfg.Theme.Accent)
+	assert.Equal(t, "#303030", cfg.Theme.Selection)
+	assert.Empty(t, cfg.Theme.Description, "an unset colour keeps the default later")
 }
 
 func TestLoadRejectsBrokenConfig(t *testing.T) {

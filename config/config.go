@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/knqyf263/pet/theme"
 	toml "github.com/pelletier/go-toml/v2"
 )
 
@@ -27,6 +28,7 @@ const (
 // break configs written with different capitalisation.
 type Config struct {
 	General General
+	Theme   theme.Theme
 	Gist    Gist
 	GitLab  GitLab
 	GHEGist GHEGist
@@ -108,6 +110,7 @@ func create(filePath string) (*Config, error) {
 	cfg.General.Editor = DefaultEditor()
 	cfg.General.Column = DefaultColumn
 	cfg.General.Backend = DefaultBackend
+	cfg.Theme = theme.Default()
 	cfg.Gist.FileName = DefaultRemoteFile
 	cfg.GHEGist.FileName = DefaultRemoteFile
 	cfg.GitLab.FileName = DefaultRemoteFile
