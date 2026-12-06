@@ -19,7 +19,7 @@ func newClipCmd(o *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.flags.raw, "raw", false,
-		"output the raw command without entering the parameter form")
+		"copy the raw command without entering the parameter form")
 	cmd.Flags().BoolVar(&o.flags.showCommand, "command", false,
 		"print the selected command before copying it")
 	addQueryFlag(cmd, &o.flags)

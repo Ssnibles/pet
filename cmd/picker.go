@@ -44,7 +44,7 @@ var (
 	// runHints are for search and exec, which run the command by default.
 	runHints = formHints{enter: "run", insert: "insert"}
 	// copyHints are for clip, where enter copies instead of running.
-	copyHints = formHints{enter: "copy", insert: "insert"}
+	copyHints = formHints{enter: "copy", insert: "print"}
 )
 
 // selection is the outcome of the picker: the commands to act on, and whether

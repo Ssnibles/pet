@@ -14,7 +14,8 @@ func newSearchCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search",
 		Short: "Search snippets",
-		Long:  "Search snippets interactively (default filtering tool: fzf)",
+		Long: "Search snippets interactively (default filtering tool: fzf).\n" +
+			"Enter runs the chosen command, alt+enter prints it.",
 		RunE: func(*cobra.Command, []string) error {
 			return o.runSearch(os.Stdout)
 		},
