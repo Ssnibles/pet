@@ -13,6 +13,9 @@ type runner struct {
 }
 
 func (o *options) runner() runner {
+	if o.config == nil {
+		return runner{}
+	}
 	return runner{prefix: o.config.General.Cmd}
 }
 

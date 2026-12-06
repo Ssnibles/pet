@@ -63,21 +63,35 @@ func (p *prompter) Close() error {
 	return p.line.Close()
 }
 
+// readline reads one line. A ctrl+c that leaves text on the line asks again;
+// one on an empty line cancels.
+func (p *prompter) readline() (string, error) {
+	for {
+		text, err := p.line.Readline()
+		switch {
+		case errors.Is(err, readline.ErrInterrupt):
+			if text == "" {
+				return "", errCanceled
+			}
+		case errors.Is(err, io.EOF):
+			return "", errCanceled
+		case err != nil:
+			return "", err
+		default:
+			return text, nil
+		}
+	}
+}
+
 // ask reads one line. An empty answer is asked again unless allowEmpty is set,
 // in which case it ends the question.
 func (p *prompter) ask(message string, allowEmpty bool) (string, error) {
 	p.line.SetPrompt(message)
 
 	for {
-		text, err := p.line.Readline()
-		if errors.Is(err, readline.ErrInterrupt) {
-			if text == "" {
-				return "", errCanceled
-			}
-			continue
-		}
-		if errors.Is(err, io.EOF) {
-			return "", errCanceled
+		text, err := p.readline()
+		if err != nil {
+			return "", err
 		}
 
 		text = strings.TrimSpace(text)
@@ -102,15 +116,9 @@ func (p *prompter) askMultiline(message, continuation string) (string, error) {
 	state := readingFirstLine
 
 	for {
-		text, err := p.line.Readline()
-		if errors.Is(err, readline.ErrInterrupt) {
-			if text == "" {
-				return "", errCanceled
-			}
-			continue
-		}
-		if errors.Is(err, io.EOF) {
-			return "", errCanceled
+		text, err := p.readline()
+		if err != nil {
+			return "", err
 		}
 
 		switch state {
@@ -187,7 +195,7 @@ func (o *options) createSnippet(in io.ReadCloser, out io.Writer, args []string) 
 		return fmt.Errorf("a snippet with the description %q already exists", existing.Description)
 	}
 
-	newSnippet.Filename = o.config.General.SnippetFile
+	// An empty filename means the main snippet file, which Save expands.
 	list.Snippets = append(list.Snippets, newSnippet)
 	if err := list.Save(o.config.General.SnippetFile); err != nil {
 		return err
@@ -201,9 +209,7 @@ func (o *options) createSnippet(in io.ReadCloser, out io.Writer, args []string) 
 // createInEditor appends an empty snippet and opens the snippet file at that
 // block so the user can fill it in.
 func (o *options) createInEditor(list *snippet.Snippets) error {
-	list.Snippets = append(list.Snippets, snippet.SnippetInfo{
-		Filename: o.config.General.SnippetFile,
-	})
+	list.Snippets = append(list.Snippets, snippet.SnippetInfo{})
 	if err := list.Save(o.config.General.SnippetFile); err != nil {
 		return err
 	}
@@ -218,12 +224,15 @@ func (o *options) createInEditor(list *snippet.Snippets) error {
 		return err
 	}
 
-	if err := o.runner().edit(o.config.General.Editor, file, line); err != nil {
-		return err
-	}
+	editErr := o.runner().edit(o.config.General.Editor, file, line)
 
+	// Remove the placeholder even when the editor failed, so quitting without
+	// writing anything leaves the file as it was.
 	if err := o.dropEmptySnippets(); err != nil {
 		return err
+	}
+	if editErr != nil {
+		return editErr
 	}
 	return o.autoSync()
 }

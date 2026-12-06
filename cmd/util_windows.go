@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -21,6 +22,10 @@ func newProcess(prefix []string, command string) (*exec.Cmd, error) {
 	return process, nil
 }
 
-func editorCommand(editor, file string, line int) string {
-	return editor + " " + file
+func editorCommand(editor, file string, _ int) string {
+	return editor + " " + quoteWindows(file)
+}
+
+func quoteWindows(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 }

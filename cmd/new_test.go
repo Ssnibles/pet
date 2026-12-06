@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/knqyf263/pet/config"
 	"github.com/knqyf263/pet/snippet"
 	petSync "github.com/knqyf263/pet/sync"
 	"github.com/stretchr/testify/assert"
@@ -131,6 +132,32 @@ func TestCreateSnippetCancel(t *testing.T) {
 	assert.ErrorIs(t, err, errCanceled)
 }
 
+func TestCreateSnippetExpandsTildeInTheMainFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	dir := filepath.Join(home, ".config", "pet")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	file := filepath.Join(dir, "snippet.toml")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	o := &options{
+		config: &config.Config{General: config.General{
+			SnippetFile: "~/.config/pet/snippet.toml",
+			SelectCmd:   "cat",
+		}},
+		flags: flags{delimiter: "; "},
+	}
+
+	var out bytes.Buffer
+	require.NoError(t, o.createSnippet(mockInput("a description\n"), &out, []string{"echo", "hi"}))
+
+	list := readSnippets(t, file)
+	require.Len(t, list.Snippets, 1)
+	assert.Equal(t, "echo hi", list.Snippets[0].Command)
+}
+
 func TestCreateSnippetWritesOnlyToTheMainFile(t *testing.T) {
 	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "existing", Command: "echo old"})
 
@@ -208,6 +235,36 @@ func TestAutoSyncNeedsCredentials(t *testing.T) {
 	assert.ErrorIs(t, o.autoSync(), petSync.ErrNoToken)
 }
 
+func TestAutoSyncReadsTheBackendSetting(t *testing.T) {
+	tests := []struct {
+		name    string
+		backend string
+		enable  func(*options)
+	}{
+		{"gist", "gist", func(o *options) { o.config.Gist.AutoSync = true }},
+		{"gitlab", "gitlab", func(o *options) { o.config.GitLab.AutoSync = true }},
+		{"ghe", "ghe", func(o *options) { o.config.GHEGist.AutoSync = true }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := testOptions(t, "cat")
+			o.config.General.Backend = tt.backend
+			tt.enable(o)
+
+			assert.ErrorIs(t, o.autoSync(), petSync.ErrNoToken)
+		})
+	}
+}
+
+func TestAutoSyncIgnoresAnotherBackendsSetting(t *testing.T) {
+	o := testOptions(t, "cat")
+	o.config.General.Backend = "gitlab"
+	o.config.Gist.AutoSync = true
+
+	assert.NoError(t, o.autoSync())
+}
+
 func TestCreateSnippetConfirms(t *testing.T) {
 	o := testOptions(t, "cat")
 
@@ -229,6 +286,16 @@ func TestDropEmptySnippets(t *testing.T) {
 	require.Len(t, list.Snippets, 2)
 	assert.Equal(t, "keep me", list.Snippets[0].Description)
 	assert.Equal(t, "echo only a command", list.Snippets[1].Command)
+}
+
+func TestDropEmptySnippetsRemovesTheLastSnippet(t *testing.T) {
+	o := testOptions(t, "cat", snippet.SnippetInfo{})
+
+	require.NoError(t, o.dropEmptySnippets())
+
+	data, err := os.ReadFile(o.config.General.SnippetFile)
+	require.NoError(t, err)
+	assert.Empty(t, data)
 }
 
 func TestDropEmptySnippetsLeavesAFullFileAlone(t *testing.T) {

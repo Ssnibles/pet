@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
+
+	"github.com/alessio/shellescape"
 )
 
 // newProcess builds the command that runs command. general.cmd replaces the
@@ -18,6 +20,7 @@ func newProcess(prefix []string, command string) (*exec.Cmd, error) {
 }
 
 func editorCommand(editor, file string, line int) string {
+	file = shellescape.Quote(file)
 	if line <= 0 {
 		return editor + " " + file
 	}
