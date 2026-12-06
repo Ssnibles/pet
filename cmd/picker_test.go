@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -136,7 +137,7 @@ func TestPickerRawCommandsSkipTheForm(t *testing.T) {
 
 	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo <a>"})
 
-	picked, err := o.picker().commands(nil, true, runHints)
+	picked, err := o.picker().commands(nil, true, captureHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo <a>"}, picked.commands)
 
@@ -153,7 +154,7 @@ func TestPickerWithoutRawAsksToRun(t *testing.T) {
 		snippet.SnippetInfo{Description: "two", Command: "echo two"},
 	)
 
-	picked, err := o.picker().commands(nil, false, runHints)
+	picked, err := o.picker().commands(nil, false, captureHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo one", "echo two"}, picked.commands)
 	assert.False(t, picked.insert, "enter means run")
@@ -175,6 +176,21 @@ func TestPickerOptionsQuoteTheQuery(t *testing.T) {
 
 	o.flags.query = "plain"
 	assert.Equal(t, []string{"--query plain"}, o.pickerOptions())
+}
+
+func TestTagFlagsShareOneValue(t *testing.T) {
+	o := &options{}
+	cmd := newListCmd(o)
+
+	require.NoError(t, cmd.Flags().Parse([]string{"--tags", "one,two"}))
+	assert.Equal(t, "one,two", o.flags.tag)
+
+	require.NoError(t, cmd.Flags().Parse([]string{"--tag", "three"}))
+	assert.Equal(t, "three", o.flags.tag)
+}
+
+func TestIsTerminalWithABuffer(t *testing.T) {
+	assert.False(t, isTerminal(&bytes.Buffer{}))
 }
 
 func TestSplitTags(t *testing.T) {

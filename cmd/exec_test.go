@@ -17,7 +17,7 @@ func TestExecRunsTheSelectedCommand(t *testing.T) {
 	)
 
 	var out bytes.Buffer
-	require.NoError(t, o.exec(mockInput(""), &out))
+	require.NoError(t, o.exec(&out))
 	assert.Contains(t, out.String(), "> echo one")
 	assert.Contains(t, out.String(), "one")
 }
@@ -30,7 +30,7 @@ func TestExecJoinsSeveralCommandsWithTheDelimiter(t *testing.T) {
 	)
 
 	var out bytes.Buffer
-	require.NoError(t, o.exec(mockInput(""), &out))
+	require.NoError(t, o.exec(&out))
 	assert.Contains(t, out.String(), "> echo one; echo two")
 }
 
@@ -40,7 +40,7 @@ func TestExecSilentHidesTheCommand(t *testing.T) {
 	o.flags.silent = true
 
 	var out bytes.Buffer
-	require.NoError(t, o.exec(mockInput(""), &out))
+	require.NoError(t, o.exec(&out))
 	assert.Equal(t, "one\n", out.String())
 }
 
@@ -49,7 +49,7 @@ func TestExecWithoutSelectionDoesNothing(t *testing.T) {
 	o := testOptions(t, "false", snippet.SnippetInfo{Description: "one", Command: "echo one"})
 
 	var out bytes.Buffer
-	require.NoError(t, o.exec(mockInput(""), &out))
+	require.NoError(t, o.exec(&out))
 	assert.Empty(t, out.String(), "a cancelled picker prints nothing")
 }
 
@@ -58,7 +58,7 @@ func TestExecReportsTheSelectCommandFailure(t *testing.T) {
 	o := testOptions(t, "exit 3", snippet.SnippetInfo{Description: "one", Command: "echo one"})
 
 	var out bytes.Buffer
-	assert.ErrorContains(t, o.exec(mockInput(""), &out), "run")
+	assert.ErrorContains(t, o.exec(&out), "run")
 }
 
 func TestSearchInsertsTheCommandWithRaw(t *testing.T) {
@@ -71,14 +71,13 @@ func TestSearchInsertsTheCommandWithRaw(t *testing.T) {
 	assert.Equal(t, "echo one", out.String(), "raw prints the command and runs nothing")
 }
 
-func TestSearchRunsTheCommandWithoutRaw(t *testing.T) {
+func TestSearchInsertsWhenOutputIsCaptured(t *testing.T) {
 	requirePOSIX(t)
 	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo one"})
 
 	var out bytes.Buffer
 	require.NoError(t, o.runSearch(&out))
-	assert.Contains(t, out.String(), "> echo one")
-	assert.Contains(t, out.String(), "\none\n", "the command ran")
+	assert.Equal(t, "echo one", out.String(), "a captured search returns the command")
 }
 
 func TestClipWithoutSelectionLeavesTheClipboardAlone(t *testing.T) {

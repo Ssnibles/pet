@@ -15,9 +15,10 @@ func newExecCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "exec",
 		Short: "Run the selected commands",
-		Long:  "Run the selected commands directly",
+		Long: "Run the selected commands directly.\n" +
+			"Enter runs the chosen command, alt+enter prints it.",
 		RunE: func(*cobra.Command, []string) error {
-			return o.exec(os.Stdin, os.Stdout)
+			return o.exec(os.Stdout)
 		},
 	}
 	cmd.Flags().BoolVar(&o.flags.color, "color", false, "enable colorized output (only fzf)")
@@ -29,8 +30,8 @@ func newExecCmd(o *options) *cobra.Command {
 	return cmd
 }
 
-func (o *options) exec(in io.ReadCloser, out io.Writer) error {
-	picked, err := o.picker().commands(o.pickerOptions(), false, runHints)
+func (o *options) exec(out io.Writer) error {
+	picked, err := o.picker().commands(o.pickerOptions(), false, printHints)
 	if err != nil {
 		return err
 	}

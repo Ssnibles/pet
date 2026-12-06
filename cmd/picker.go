@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/knqyf263/pet/dialog"
 	"github.com/knqyf263/pet/snippet"
+	"golang.org/x/term"
 )
 
 // picker shows snippets in the configured select command.
@@ -41,11 +43,22 @@ type formHints struct {
 }
 
 var (
-	// runHints are for search and exec, which run the command by default.
-	runHints = formHints{enter: "run", insert: "insert"}
+	// captureHints are for search when its output is captured by the shell.
+	// Both keys return the command, because running it here would hand the
+	// caller the command's output instead of the command.
+	captureHints = formHints{enter: "insert", insert: "insert"}
+	// printHints are for a terminal, where there is no input buffer to insert
+	// into, and for exec, which only ever prints the command.
+	printHints = formHints{enter: "run", insert: "print"}
 	// copyHints are for clip, where enter copies instead of running.
 	copyHints = formHints{enter: "copy", insert: "print"}
 )
+
+// isTerminal reports whether w is a terminal rather than a pipe or a file.
+func isTerminal(w io.Writer) bool {
+	file, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
 
 // selection is the outcome of the picker: the commands to act on, and whether
 // the user asked for them as text rather than for them to be run.
@@ -95,19 +108,15 @@ func (p picker) file(args []string) (string, error) {
 // selected loads the snippets and returns the ones the user picked, in
 // selection order.
 func (p picker) selected(includeDirs bool, args []string) ([]snippet.SnippetInfo, error) {
-	list, err := p.options.store().Load(includeDirs)
+	list, err := p.options.loadSnippets(includeDirs)
 	if err != nil {
 		return nil, err
 	}
 
-	if tags := splitTags(p.options.flags.tag); len(tags) > 0 {
-		list = list.FilterByTags(tags)
-		if len(list.Snippets) == 0 {
+	if len(list.Snippets) == 0 {
+		if tags := splitTags(p.options.flags.tag); len(tags) > 0 {
 			return nil, fmt.Errorf("no snippets tagged %s", strings.Join(tags, ", "))
 		}
-	}
-
-	if len(list.Snippets) == 0 {
 		return nil, errors.New("no snippets yet, add one with 'pet new'")
 	}
 
@@ -140,6 +149,7 @@ func (p picker) show(list *snippet.Snippets, args []string) ([]snippet.SnippetIn
 
 	var picked []snippet.SnippetInfo
 	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
 		}

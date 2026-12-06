@@ -14,25 +14,21 @@ func newListCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "Show all snippets",
-		Long:  "Show all snippets",
+		Long: "Show all snippets. Use --oneline for one line per snippet " +
+			"and --tag to filter.",
 		RunE: func(*cobra.Command, []string) error {
 			return o.runList()
 		},
 	}
 	cmd.Flags().BoolVar(&o.flags.oneLine, "oneline", false, "display snippets in one line")
-	cmd.Flags().StringVarP(&o.flags.tag, "tags", "t", "",
-		"filter by tag (comma separated)")
+	addTagFilterFlag(cmd, &o.flags)
 	return cmd
 }
 
 func (o *options) runList() error {
-	list, err := o.store().Load(true)
+	list, err := o.loadSnippets(true)
 	if err != nil {
 		return err
-	}
-
-	if tags := splitTags(o.flags.tag); len(tags) > 0 {
-		list = list.FilterByTags(tags)
 	}
 
 	width := o.config.General.ColumnWidth()
