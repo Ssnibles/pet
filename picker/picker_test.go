@@ -475,3 +475,128 @@ func TestFilterIsCaseInsensitiveInTheSnippetText(t *testing.T) {
 		assert.NotEmpty(t, m.matches, "query %q finds the snippet", query)
 	}
 }
+
+func TestFocusedRowHighlightsTheMatch(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{{
+		Description: "Search TODO/FIXME",
+		Command:     "rg -n 'TODO|FIXME' file",
+	}}
+	m := newModel(list, Options{Color: true})
+	m.resize(80, 24)
+	setQuery(m, "todo")
+
+	require.NotEmpty(t, m.matches)
+	assert.Contains(t, m.row(0, 80),
+		"\x1b[1;38;5;212;48;5;237mTODO\x1b[0m",
+		"the match uses the accent on the selection band")
+}
+
+func TestRowHighlightsTheCommand(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{{
+		Description: "Search TODO/FIXME",
+		Command:     "rg -n 'TODO|FIXME' file",
+	}}
+	m := newModel(list, Options{Color: true})
+	m.resize(80, 24)
+	setQuery(m, "rg")
+
+	require.NotEmpty(t, m.matches)
+	assert.Contains(t, m.row(0, 80),
+		"\x1b[1;38;5;212;48;5;237mrg\x1b[0m",
+		"a command match is highlighted too")
+}
+
+func TestUnselectedRowHighlightsWithoutTheBand(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{
+		{Description: "Search TODO/FIXME", Command: "rg TODO file"},
+		{Description: "Search TODO again", Command: "grep TODO file"},
+	}
+	m := newModel(list, Options{Color: true})
+	m.resize(80, 24)
+	setQuery(m, "todo")
+
+	require.Len(t, m.matches, 2)
+	assert.Contains(t, m.row(1, 80), "\x1b[1;38;5;212mTODO\x1b[0m",
+		"the unselected row highlights with the plain accent")
+}
+
+func TestRowHighlightsMultilineCommands(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{{
+		Description: "two lines",
+		Command:     "echo first\necho second",
+	}}
+	m := newModel(list, Options{Color: true})
+	m.resize(80, 24)
+	setQuery(m, "second")
+
+	require.NotEmpty(t, m.matches)
+	assert.Contains(t, m.row(0, 80),
+		"\x1b[1;38;5;212;48;5;237msecond\x1b[0m",
+		"positions survive the newline the column shows as \\n")
+}
+
+func TestRowsAreNotHighlightedWithoutColor(t *testing.T) {
+	list := []snippet.SnippetInfo{
+		{Description: "Search TODO/FIXME", Command: "rg TODO file"},
+		{Description: "Search TODO again", Command: "grep TODO file"},
+	}
+	m := newModel(list, Options{})
+	m.resize(80, 24)
+	setQuery(m, "todo")
+
+	require.Len(t, m.matches, 2)
+	assert.NotContains(t, m.row(1, 80), "\x1b[", "the row stays plain")
+	assert.NotContains(t, m.row(0, 80), "\x1b[1;38;5;212;48;5;237m",
+		"no match highlight without colour")
+}
+
+func TestRowHighlightsEveryOccurrence(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{{
+		Description: "Nix flake update all inputs",
+		Command:     "cd /home/josh/NixConfig && nix flake update",
+	}}
+	m := newModel(list, Options{Color: true})
+	m.resize(100, 24)
+	setQuery(m, "nix")
+
+	require.NotEmpty(t, m.matches)
+	row := m.row(0, 100)
+	assert.Equal(t, 3, strings.Count(row, "\x1b[1;38;5;212;48;5;237m"),
+		"the description and both NixConfig and nix in the command are highlighted")
+}
+
+func TestFuzzyQueryFallsBackToTheMatchedPositions(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+
+	list := []snippet.SnippetInfo{{Description: "Nix flake", Command: "update"}}
+	m := newModel(list, Options{Color: true})
+	m.resize(80, 24)
+	setQuery(m, "nxf")
+
+	require.NotEmpty(t, m.matches)
+	row := m.row(0, 80)
+	assert.Equal(t, 3, strings.Count(row, "\x1b[1;38;5;212;48;5;237m"),
+		"the fuzzy alignment marks three characters")
+}

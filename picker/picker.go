@@ -69,11 +69,16 @@ type item struct {
 type match struct {
 	index int
 	score int
+	// description and command are the rune positions the query matched in
+	// each column, or nil when there is nothing to highlight.
+	description []int
+	command     []int
 }
 
 type model struct {
 	items   []item
 	matches []match
+	pattern []rune
 	slab    *fzfUtil.Slab
 	input   textinput.Model
 	opts    Options
@@ -297,8 +302,8 @@ func (m *model) row(pos, width int) string {
 	it := m.items[match.index]
 	marked := m.marked[match.index]
 
-	description := padCell(it.description, m.descriptionWidth)
-	command := padCell(it.command, m.commandWidth)
+	descPositions := m.matchPositions(it.description, match.description)
+	cmdPositions := m.matchPositions(it.command, match.command)
 
 	if pos == m.cursor {
 		// The band runs through the gutter and both cells, so the row reads
@@ -307,19 +312,95 @@ func (m *model) row(pos, width int) string {
 		if marked {
 			mark = markDot
 		}
-		cells := mark + " " + description + columnGap + command
-		return truncate(m.styles.Accent.Render(cursorBar)+m.styles.Selection.Render(cells), width)
+		band := m.styles.Selection
+		description := highlight(it.description, descPositions, band, m.styles.MatchSelected)
+		command := highlight(it.command, cmdPositions, band, m.styles.MatchSelected)
+		cells := band.Render(mark+" ") +
+			padStyled(description, m.descriptionWidth, band) +
+			band.Render(columnGap) +
+			padStyled(command, m.commandWidth, band)
+		return truncate(m.styles.Accent.Render(cursorBar)+cells, width)
+	}
+
+	description, command := it.description, it.command
+	if m.opts.Color {
+		description = highlight(description, descPositions, m.styles.Description, m.styles.Accent)
+		command = highlight(command, cmdPositions, m.styles.Command, m.styles.Accent)
 	}
 
 	gutter := strings.Repeat(" ", gutterWidth)
 	if marked {
 		gutter = " " + m.styles.Muted.Render(markDot) + " "
 	}
-	if m.opts.Color {
-		description = m.styles.Description.Render(description)
-		command = m.styles.Command.Render(command)
+	return truncate(gutter+padCell(description, m.descriptionWidth)+columnGap+
+		padCell(command, m.commandWidth), width)
+}
+
+// matchPositions returns every plain occurrence of the query in text. When
+// the query is not a substring of the text, it falls back to the positions
+// fzf chose for its fuzzy alignment.
+func (m *model) matchPositions(text string, fuzzy []int) []int {
+	if !m.opts.Color {
+		return nil
 	}
-	return truncate(gutter+description+columnGap+command, width)
+	if positions := occurrences(text, m.pattern); len(positions) > 0 {
+		return positions
+	}
+	return fuzzy
+}
+
+// occurrences returns the rune positions of every case-insensitive match of
+// pattern in text.
+func occurrences(text string, pattern []rune) []int {
+	if len(pattern) == 0 {
+		return nil
+	}
+
+	runes := []rune(strings.ToLower(text))
+	var positions []int
+	for i := 0; i+len(pattern) <= len(runes); {
+		if !slices.Equal(runes[i:i+len(pattern)], pattern) {
+			i++
+			continue
+		}
+		for j := 0; j < len(pattern); j++ {
+			positions = append(positions, i+j)
+		}
+		i += len(pattern)
+	}
+	return positions
+}
+
+// highlight styles the runs of text between the matched positions, so a match
+// is shown in the accent colour without breaking the cursor row's band.
+func highlight(text string, positions []int, base, match lipgloss.Style) string {
+	if len(positions) == 0 {
+		return base.Render(text)
+	}
+
+	runes := []rune(text)
+	marked := make(map[int]bool, len(positions))
+	for _, pos := range positions {
+		if pos >= 0 && pos < len(runes) {
+			marked[pos] = true
+		}
+	}
+
+	var out strings.Builder
+	for i := 0; i < len(runes); {
+		end := i
+		hit := marked[i]
+		for end < len(runes) && marked[end] == hit {
+			end++
+		}
+		style := base
+		if hit {
+			style = match
+		}
+		out.WriteString(style.Render(string(runes[i:end])))
+		i = end
+	}
+	return out.String()
 }
 
 func (m *model) previewLines(height, width int) []string {
@@ -400,19 +481,29 @@ func (m *model) hint(key, action string) string {
 
 func (m *model) refilter() {
 	pattern := []rune(strings.ToLower(strings.TrimSpace(m.input.Value())))
+	m.pattern = pattern
 
 	m.matches = m.matches[:0]
 	for i := range m.items {
 		score := 0
+		var description, command []int
 		if len(pattern) > 0 {
-			result, _ := fzfAlgo.FuzzyMatchV2(false, true, true,
-				&m.items[i].chars, pattern, false, m.slab)
+			result, positions := fzfAlgo.FuzzyMatchV2(false, true, true,
+				&m.items[i].chars, pattern, m.opts.Color, m.slab)
 			if result.Start < 0 {
 				continue
 			}
 			score = result.Score
+			if positions != nil {
+				description, command = splitPositions(&m.items[i], *positions)
+			}
 		}
-		m.matches = append(m.matches, match{index: i, score: score})
+		m.matches = append(m.matches, match{
+			index:       i,
+			score:       score,
+			description: description,
+			command:     command,
+		})
 	}
 
 	if len(pattern) > 0 {
@@ -425,6 +516,36 @@ func (m *model) refilter() {
 		m.cursor = max(len(m.matches)-1, 0)
 	}
 	m.scroll()
+}
+
+// splitPositions maps the positions the query matched in the search text to
+// the description and command columns.
+func splitPositions(it *item, positions []int) (description, command []int) {
+	length := len([]rune(it.description))
+	start := length + 1
+	raw := []rune(it.snippet.Command)
+
+	for _, pos := range positions {
+		switch {
+		case pos < length:
+			description = append(description, pos)
+		case pos >= start && pos < start+len(raw):
+			command = append(command, displayIndex(raw, pos-start))
+		}
+	}
+	return description, command
+}
+
+// displayIndex maps a position in the command to the column, where each
+// newline is written as \n.
+func displayIndex(command []rune, pos int) int {
+	index := pos
+	for i := 0; i < pos; i++ {
+		if command[i] == '\n' {
+			index++
+		}
+	}
+	return index
 }
 
 func (m *model) move(delta int) {
@@ -558,12 +679,18 @@ func divider(width int) string {
 }
 
 func padCell(text string, width int) string {
+	return padStyled(text, width, lipgloss.NewStyle())
+}
+
+// padStyled truncates text to width and fills the rest with style, so the
+// cursor row's band stays unbroken.
+func padStyled(text string, width int, style lipgloss.Style) string {
 	if width <= 0 {
 		return ""
 	}
 	text = truncate(text, width)
 	if padding := width - ansi.StringWidth(text); padding > 0 {
-		return text + strings.Repeat(" ", padding)
+		return text + style.Render(strings.Repeat(" ", padding))
 	}
 	return text
 }
