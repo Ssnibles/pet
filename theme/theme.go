@@ -11,7 +11,7 @@ import (
 // 256-colour index ("212") or a hex colour ("#ff79c6"). An empty value keeps
 // the default, so an old config without the section still looks right.
 type Theme struct {
-	// Accent marks the prompt, the cursor bar and the parameters.
+	// Accent marks the prompt, the cursor bar, the parameters and query matches.
 	Accent string
 	// Text is the selected row and the key hints.
 	Text string
@@ -54,6 +54,8 @@ type Styles struct {
 	Muted       lipgloss.Style
 	Dim         lipgloss.Style
 	Selection   lipgloss.Style
+	// MatchSelected marks the characters a query matched on the cursor row.
+	MatchSelected lipgloss.Style
 	// Panel frames the narrow popups, such as the parameter form.
 	Panel lipgloss.Style
 }
@@ -71,6 +73,10 @@ func (t Theme) Styles() Styles {
 		Muted:       lipgloss.NewStyle().Foreground(lipgloss.Color(t.Muted)),
 		Dim:         lipgloss.NewStyle().Foreground(lipgloss.Color(t.Dim)),
 		Selection:   lipgloss.NewStyle().Background(lipgloss.Color(t.Selection)).Foreground(lipgloss.Color(t.Text)),
+		MatchSelected: lipgloss.NewStyle().
+			Foreground(lipgloss.Color(t.Accent)).
+			Background(lipgloss.Color(t.Selection)).
+			Bold(true),
 		Panel: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.Color(t.Dim)).

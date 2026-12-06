@@ -22,6 +22,7 @@ func TestStylesUseTheDefaultPalette(t *testing.T) {
 	assert.Equal(t, "\x1b[1;38;5;212mtext\x1b[0m", styles.Accent.Render("text"))
 	assert.Equal(t, "\x1b[38;5;245mtext\x1b[0m", styles.Description.Render("text"))
 	assert.Equal(t, "\x1b[38;5;252;48;5;237mtext\x1b[0m", styles.Selection.Render("text"))
+	assert.Equal(t, "\x1b[1;38;5;212;48;5;237mtext\x1b[0m", styles.MatchSelected.Render("text"))
 }
 
 func TestPartialThemeKeepsTheOtherDefaults(t *testing.T) {
