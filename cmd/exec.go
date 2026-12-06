@@ -21,7 +21,7 @@ func newExecCmd(o *options) *cobra.Command {
 			return o.exec(os.Stdout)
 		},
 	}
-	cmd.Flags().BoolVar(&o.flags.color, "color", false, "enable colorized output (only fzf)")
+	cmd.Flags().BoolVar(&o.flags.color, "color", false, "colour the snippet list")
 	cmd.Flags().BoolVarP(&o.flags.silent, "silent", "s", false,
 		"do not print the command before running it")
 	addQueryFlag(cmd, &o.flags)
@@ -31,7 +31,7 @@ func newExecCmd(o *options) *cobra.Command {
 }
 
 func (o *options) exec(out io.Writer) error {
-	picked, err := o.picker().commands(o.pickerOptions(), false, printHints)
+	picked, err := o.picker().commands(false, printHints)
 	if err != nil {
 		return err
 	}

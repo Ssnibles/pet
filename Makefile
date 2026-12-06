@@ -44,7 +44,7 @@ check: vet lint test
 completions: build
 	./pet completion zsh > misc/completions/zsh/_pet
 
-# smoke runs the CLI end to end with a stand-in for fzf.
+# smoke runs the non-interactive CLI end to end.
 smoke: build
 	./scripts/smoke.sh ./pet
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/junegunn/fzf/src/util"
 	"github.com/knqyf263/pet/path"
 	toml "github.com/pelletier/go-toml/v2"
 )
@@ -23,6 +24,10 @@ type SnippetInfo struct {
 	Command     string `toml:"command,multiline"`
 	Tag         []string
 	Output      string
+
+	// SearchChars holds the searchable text as fzf runes. It is filled when
+	// snippets are loaded so filtering does not rebuild it on every keystroke.
+	SearchChars util.Chars `toml:"-"`
 }
 
 // Store describes where snippets are read from and how they are ordered.
@@ -50,6 +55,7 @@ func (st Store) Load(includeDirs bool) (*Snippets, error) {
 	}
 
 	snippets.Sort(st.SortBy)
+	snippets.PrepareSearch()
 	return snippets, nil
 }
 
@@ -262,6 +268,23 @@ func (s *Snippets) FindByDescription(description string) (SnippetInfo, bool) {
 	return SnippetInfo{}, false
 }
 
+// SearchText is the text the picker matches against.
+func (s SnippetInfo) SearchText() string {
+	return s.Description + " " + s.Command + " " + strings.Join(s.Tag, " ")
+}
+
+// PrepareSearch builds the fzf character data for one snippet.
+func (s *SnippetInfo) PrepareSearch() {
+	s.SearchChars = util.ToChars([]byte(s.SearchText()))
+}
+
+// PrepareSearch builds the fzf character data for every snippet.
+func (s *Snippets) PrepareSearch() {
+	for i := range s.Snippets {
+		s.Snippets[i].PrepareSearch()
+	}
+}
+
 // DisplayCommand returns the command with newlines escaped so it fits on one
 // line.
 func (s SnippetInfo) DisplayCommand() string {
@@ -275,16 +298,6 @@ func (s SnippetInfo) DisplayTags() string {
 		tags = append(tags, "#"+tag)
 	}
 	return strings.Join(tags, " ")
-}
-
-// FormatLine fills the $description, $command and $tags placeholders of tmpl.
-// A replacer is used so a value that contains a placeholder name is left alone.
-func FormatLine(tmpl, description, command, tags string) string {
-	return strings.NewReplacer(
-		"$description", description,
-		"$command", command,
-		"$tags", tags,
-	).Replace(tmpl)
 }
 
 // writeFile replaces name atomically and keeps the existing permissions. The

@@ -36,6 +36,34 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, mainFile, got.Snippets[0].Filename)
 }
 
+func TestLoadPreparesSearchChars(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "snippets.toml")
+	writeSnippets(t, file, sn("git status", "git status --short", "git"))
+
+	got, err := Store{File: file}.Load(false)
+	require.NoError(t, err)
+	require.Len(t, got.Snippets, 1)
+
+	want := got.Snippets[0].SearchText()
+	assert.NotEmpty(t, want)
+	assert.Equal(t, len([]rune(want)), got.Snippets[0].SearchChars.Length())
+}
+
+func TestSearchTextIncludesEveryField(t *testing.T) {
+	s := sn("git status", "git status --short", "git", "work")
+	assert.Equal(t, "git status git status --short git work", s.SearchText())
+}
+
+func TestSaveDoesNotWriteSearchChars(t *testing.T) {
+	s := &Snippets{Snippets: []SnippetInfo{sn("git status", "git status --short", "git")}}
+	s.PrepareSearch()
+
+	got, err := s.TOML()
+	require.NoError(t, err)
+	assert.NotContains(t, got, "SearchChars")
+	assert.NotContains(t, got, "searchchars")
+}
+
 func TestLoadMissingFile(t *testing.T) {
 	store := Store{File: filepath.Join(t.TempDir(), "missing.toml")}
 	_, err := store.Load(false)
@@ -289,15 +317,6 @@ func TestDisplayHelpers(t *testing.T) {
 	s := SnippetInfo{Command: "echo a\necho b", Tag: []string{"one", "two"}}
 	assert.Equal(t, `echo a\necho b`, s.DisplayCommand())
 	assert.Equal(t, "#one #two", s.DisplayTags())
-
-	assert.Equal(t, "[desc]: cmd #one #two",
-		FormatLine("[$description]: $command $tags", "desc", "cmd", "#one #two"))
-	assert.Equal(t, "no placeholders", FormatLine("no placeholders", "d", "c", "t"))
-}
-
-func TestFormatLineDoesNotExpandValues(t *testing.T) {
-	got := FormatLine("[$description]: $command", "uses $command", "ls", "")
-	assert.Equal(t, "[uses $command]: ls", got)
 }
 
 func TestSortIsStable(t *testing.T) {

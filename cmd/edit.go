@@ -29,7 +29,7 @@ func (o *options) runEdit() error {
 
 	// With snippet directories there are several files to choose from.
 	if len(o.config.General.SnippetDirs) > 0 {
-		file, err = o.picker().file(o.pickerOptions())
+		file, err = o.picker().file(editHints)
 		if err != nil {
 			return err
 		}

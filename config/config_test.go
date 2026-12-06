@@ -11,14 +11,10 @@ import (
 
 func TestGeneralDefaults(t *testing.T) {
 	var g General
-	assert.Equal(t, DefaultFormat, g.SnippetFormat())
 	assert.Equal(t, DefaultColumn, g.ColumnWidth())
-	assert.Equal(t, DefaultSelectCmd, g.SelectCommand())
 
-	g = General{Format: "$command", Column: 10, SelectCmd: "peco"}
-	assert.Equal(t, "$command", g.SnippetFormat())
+	g = General{Column: 10}
 	assert.Equal(t, 10, g.ColumnWidth())
-	assert.Equal(t, "peco", g.SelectCommand())
 }
 
 func TestDefaultEditorUsesTheEnvironment(t *testing.T) {
@@ -49,9 +45,7 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 
 	assert.NotEmpty(t, cfg.General.SnippetFile)
 	assert.Equal(t, DefaultColumn, cfg.General.Column)
-	assert.Equal(t, DefaultSelectCmd, cfg.General.SelectCmd)
 	assert.Equal(t, DefaultBackend, cfg.General.Backend)
-	assert.Equal(t, DefaultFormat, cfg.General.Format)
 	assert.Equal(t, DefaultRemoteFile, cfg.Gist.FileName)
 	assert.Equal(t, DefaultRemoteFile, cfg.GHEGist.FileName)
 	assert.Equal(t, DefaultRemoteFile, cfg.GitLab.FileName)
@@ -90,7 +84,8 @@ func TestLoadReadsExistingConfig(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte(`
 [General]
 snippetfile = "/tmp/snippet.toml"
-selectcmd = "peco"
+selectcmd = "peco" # old key, now ignored
+format = "$command" # old key, now ignored
 sortby = "command"
 column = 20
 color = true
@@ -104,7 +99,6 @@ skip_ssl_ignored = false
 	require.NoError(t, err)
 
 	assert.Equal(t, "/tmp/snippet.toml", cfg.General.SnippetFile)
-	assert.Equal(t, "peco", cfg.General.SelectCmd)
 	assert.Equal(t, "command", cfg.General.SortBy)
 	assert.Equal(t, 20, cfg.General.Column)
 	assert.True(t, cfg.General.Color)

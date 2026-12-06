@@ -15,8 +15,6 @@ brews:
       email: goreleaser@carlosbecker.com
     description: "Simple command-line snippet manager"
     homepage: "https://github.com/knqyf263/pet"
-    dependencies:
-      - fzf
     install: |
       bin.install Dir['pet']
       zsh_completion.install "misc/completions/zsh/_pet"

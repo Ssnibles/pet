@@ -35,7 +35,6 @@
           goreleaser
           gnumake
           git
-          fzf
           shellcheck
           nixfmt
         ];
@@ -48,7 +47,7 @@
           pname = "pet";
           inherit version;
           src = self;
-          vendorHash = "sha256-eZPEDJ6DpsyqiZtQU18XVPBF3D5c0gvN4jZ78RwMhos=";
+          vendorHash = "sha256-O/rDUcEBKiWDRKpGPqo9JZMToM9+/6pGIKFoRbHh8HU=";
 
           # Unit tests read HOME for the tilde expansion cases.
           preCheck = ''
@@ -60,13 +59,6 @@
             "-X"
             "github.com/knqyf263/pet/cmd.version=${version}"
           ];
-
-          # fzf is the default selector command.
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          postInstall = ''
-            wrapProgram $out/bin/pet \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.fzf ]}
-          '';
 
           meta = {
             description = "Simple command-line snippet manager";
@@ -178,7 +170,8 @@
                 touch "$out"
               '';
 
-          # The end to end script from the README, against the packaged binary.
+          # The non-interactive end to end script from the README, against the
+          # packaged binary.
           smoke =
             pkgs.runCommandLocal "check-smoke"
               {

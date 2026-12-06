@@ -13,7 +13,7 @@ func newSearchCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search",
 		Short: "Search snippets",
-		Long: "Search snippets interactively (default filtering tool: fzf).\n" +
+		Long: "Search snippets interactively.\n" +
 			"Enter runs the chosen command, alt+enter prints it. With a shell " +
 			"binding, enter runs on the terminal and alt+enter inserts the command.",
 		RunE: func(*cobra.Command, []string) error {
@@ -22,7 +22,7 @@ func newSearchCmd(o *options) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.flags.raw, "raw", false,
 		"output the raw command without entering the parameter form")
-	cmd.Flags().BoolVar(&o.flags.color, "color", false, "enable colorized output (only fzf)")
+	cmd.Flags().BoolVar(&o.flags.color, "color", false, "colour the snippet list")
 	addQueryFlag(cmd, &o.flags)
 	addTagFilterFlag(cmd, &o.flags)
 	addDelimiterFlag(cmd, &o.flags)
@@ -36,7 +36,7 @@ func (o *options) runSearch(out io.Writer) error {
 		hints = printHints
 	}
 
-	picked, err := o.picker().commands(o.pickerOptions(), o.flags.raw, hints)
+	picked, err := o.picker().commands(o.flags.raw, hints)
 	if err != nil {
 		return err
 	}

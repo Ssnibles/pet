@@ -2,144 +2,103 @@ package cmd
 
 import (
 	"bytes"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
-	"strconv"
+	"errors"
 	"testing"
 
-	"github.com/fatih/color"
+	snippetpicker "github.com/knqyf263/pet/picker"
 	"github.com/knqyf263/pet/snippet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// requirePOSIX skips a test that needs a POSIX shell as the select command.
-func requirePOSIX(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the select command used by this test needs a POSIX shell")
-	}
-}
-
-func TestPickerKeepsSelectionOrder(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "cat",
+func TestPickerKeepsSnippetOrder(t *testing.T) {
+	o := testOptionsWith(t, selectAll,
 		snippet.SnippetInfo{Description: "one", Command: "echo one"},
 		snippet.SnippetInfo{Description: "two", Command: "echo two"},
 	)
 
-	picked, err := o.picker().selected(true, nil)
+	picked, err := o.picker().selected(true, runHints)
 	require.NoError(t, err)
-	require.Len(t, picked, 2)
-	assert.Equal(t, "echo one", picked[0].Command)
-	assert.Equal(t, "echo two", picked[1].Command)
+	require.Len(t, picked.Snippets, 2)
+	assert.Equal(t, "echo one", picked.Snippets[0].Command)
+	assert.Equal(t, "echo two", picked.Snippets[1].Command)
 }
 
-func TestPickerUsesFirstLine(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "head -n 1",
+func TestPickerUsesTheFirstSelection(t *testing.T) {
+	o := testOptions(t,
 		snippet.SnippetInfo{Description: "one", Command: "echo one"},
 		snippet.SnippetInfo{Description: "two", Command: "echo two"},
 	)
 
-	picked, err := o.picker().selected(true, nil)
+	picked, err := o.picker().selected(true, runHints)
 	require.NoError(t, err)
-	require.Len(t, picked, 1)
-	assert.Equal(t, "echo one", picked[0].Command)
+	require.Len(t, picked.Snippets, 1)
+	assert.Equal(t, "echo one", picked.Snippets[0].Command)
 }
 
 func TestPickerCancelIsNotAnError(t *testing.T) {
-	requirePOSIX(t)
+	o := testOptionsWith(t, selectNone, snippet.SnippetInfo{Description: "one", Command: "echo one"})
 
-	for _, selectCmd := range []string{"false", "exit 130"} {
-		t.Run(selectCmd, func(t *testing.T) {
-			o := testOptions(t, selectCmd, snippet.SnippetInfo{Description: "one", Command: "echo one"})
-
-			picked, err := o.picker().selected(true, nil)
-			assert.NoError(t, err)
-			assert.Empty(t, picked)
-		})
-	}
+	picked, err := o.picker().selected(true, runHints)
+	assert.NoError(t, err)
+	assert.Empty(t, picked.Snippets)
 }
 
-func TestPickerReportsSelectCommandFailure(t *testing.T) {
-	requirePOSIX(t)
+func TestPickerReportsPickerFailure(t *testing.T) {
+	o := testOptionsWith(t, func([]snippet.SnippetInfo, snippetpicker.Options) (snippetpicker.Result, error) {
+		return snippetpicker.Result{}, errors.New("picker failed")
+	}, snippet.SnippetInfo{Description: "one", Command: "echo one"})
 
-	o := testOptions(t, "exit 3", snippet.SnippetInfo{Description: "one", Command: "echo one"})
-
-	_, err := o.picker().selected(true, nil)
-	assert.ErrorContains(t, err, "run")
-}
-
-func TestPickerMissingSelectCommand(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "pet-no-such-command", snippet.SnippetInfo{Description: "one", Command: "cmd"})
-
-	_, err := o.picker().selected(true, nil)
-	assert.Error(t, err)
+	_, err := o.picker().selected(true, runHints)
+	assert.ErrorContains(t, err, "picker failed")
 }
 
 func TestPickerFiltersByTag(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "cat",
+	o := testOptionsWith(t, selectAll,
 		snippet.SnippetInfo{Description: "one", Command: "cmd1", Tag: []string{"a"}},
 		snippet.SnippetInfo{Description: "two", Command: "cmd2", Tag: []string{"b"}},
 	)
 	o.flags.tag = "b"
 
-	picked, err := o.picker().selected(true, nil)
+	picked, err := o.picker().selected(true, runHints)
 	require.NoError(t, err)
-	require.Len(t, picked, 1)
-	assert.Equal(t, "cmd2", picked[0].Command)
+	require.Len(t, picked.Snippets, 1)
+	assert.Equal(t, "cmd2", picked.Snippets[0].Command)
 }
 
 func TestPickerAcceptsCommaSeparatedTags(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "cat",
+	o := testOptionsWith(t, selectAll,
 		snippet.SnippetInfo{Description: "one", Command: "cmd1", Tag: []string{"a"}},
 		snippet.SnippetInfo{Description: "two", Command: "cmd2", Tag: []string{"b"}},
 		snippet.SnippetInfo{Description: "three", Command: "cmd3", Tag: []string{"c"}},
 	)
 	o.flags.tag = "a, c"
 
-	picked, err := o.picker().selected(true, nil)
+	picked, err := o.picker().selected(true, runHints)
 	require.NoError(t, err)
-	assert.Len(t, picked, 2)
+	assert.Len(t, picked.Snippets, 2)
 }
 
 func TestPickerFile(t *testing.T) {
-	requirePOSIX(t)
+	o := testOptions(t, snippet.SnippetInfo{Description: "one", Command: "cmd"})
 
-	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "cmd"})
-
-	file, err := o.picker().file(nil)
+	file, err := o.picker().file(editHints)
 	require.NoError(t, err)
 	assert.Equal(t, o.config.General.SnippetFile, file)
 }
 
 func TestPickerFileWithoutSelection(t *testing.T) {
-	requirePOSIX(t)
+	o := testOptionsWith(t, selectNone, snippet.SnippetInfo{Description: "one", Command: "cmd"})
 
-	o := testOptions(t, "false", snippet.SnippetInfo{Description: "one", Command: "cmd"})
-
-	file, err := o.picker().file(nil)
+	file, err := o.picker().file(editHints)
 	require.NoError(t, err)
 	assert.Empty(t, file)
 }
 
 func TestPickerRawCommandsSkipTheForm(t *testing.T) {
-	requirePOSIX(t)
+	o := testOptions(t, snippet.SnippetInfo{Description: "one", Command: "echo <a>"})
 
-	o := testOptions(t, "head -n 1", snippet.SnippetInfo{Description: "one", Command: "echo <a>"})
-
-	picked, err := o.picker().commands(nil, true, runHints)
+	picked, err := o.picker().commands(true, runHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo <a>"}, picked.commands)
 
@@ -149,35 +108,43 @@ func TestPickerRawCommandsSkipTheForm(t *testing.T) {
 }
 
 func TestPickerWithoutRawAsksToRun(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "cat",
+	o := testOptionsWith(t, selectAll,
 		snippet.SnippetInfo{Description: "one", Command: "echo one"},
 		snippet.SnippetInfo{Description: "two", Command: "echo two"},
 	)
 
-	picked, err := o.picker().commands(nil, false, runHints)
+	picked, err := o.picker().commands(false, runHints)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"echo one", "echo two"}, picked.commands)
 	assert.False(t, picked.insert, "enter means run")
 }
 
-func TestRenderLine(t *testing.T) {
-	s := snippet.SnippetInfo{Description: "desc", Command: "echo a\necho b", Tag: []string{"one"}}
+func TestPickerAltEnterSkipsTheForm(t *testing.T) {
+	o := testOptionsWith(t, func(list []snippet.SnippetInfo, _ snippetpicker.Options) (snippetpicker.Result, error) {
+		return snippetpicker.Result{Snippets: list, Insert: true}, nil
+	}, snippet.SnippetInfo{Description: "one", Command: "echo <a>"})
 
-	assert.Equal(t, "[desc]: echo a\\necho b #one", renderLine(s, "[$description]: $command $tags", false))
-	assert.Equal(t, "echo a\\necho b", renderLine(s, "$command", false))
+	picked, err := o.picker().commands(false, runHints)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"echo <a>"}, picked.commands)
+	assert.True(t, picked.insert, "alt+enter inserts the raw command")
 }
 
-func TestPickerOptionsQuoteTheQuery(t *testing.T) {
-	o := &options{}
-	assert.Empty(t, o.pickerOptions())
-
+func TestPickerReceivesTheQueryAndHints(t *testing.T) {
+	var got snippetpicker.Options
+	o := testOptionsWith(t, func(list []snippet.SnippetInfo, opts snippetpicker.Options) (snippetpicker.Result, error) {
+		got = opts
+		return snippetpicker.Result{Snippets: list[:1]}, nil
+	}, snippet.SnippetInfo{Description: "one", Command: "cmd"})
 	o.flags.query = "two words"
-	assert.Equal(t, []string{"--query 'two words'"}, o.pickerOptions())
+	o.flags.color = true
 
-	o.flags.query = "plain"
-	assert.Equal(t, []string{"--query plain"}, o.pickerOptions())
+	_, err := o.picker().selected(true, copyHints)
+	require.NoError(t, err)
+	assert.Equal(t, "two words", got.Query)
+	assert.True(t, got.Color)
+	assert.Equal(t, "copy", got.EnterHint)
+	assert.Equal(t, "print", got.InsertHint)
 }
 
 func TestTagFlagsShareOneValue(t *testing.T) {
@@ -202,74 +169,17 @@ func TestSplitTags(t *testing.T) {
 	assert.Equal(t, []string{"a"}, splitTags("a"))
 }
 
-func TestIsCancel(t *testing.T) {
-	requirePOSIX(t)
-
-	assert.False(t, isCancel(nil))
-	assert.False(t, isCancel(exec.ErrNotFound))
-
-	for _, code := range []int{1, 130} {
-		err := exec.Command("sh", "-c", "exit "+strconv.Itoa(code)).Run()
-		assert.True(t, isCancel(err), "exit code %d", code)
-	}
-
-	assert.False(t, isCancel(exec.Command("sh", "-c", "exit 3").Run()))
-}
-
-func TestPickerMatchesWhenThePickerStripsColour(t *testing.T) {
-	requirePOSIX(t)
-
-	// fzf --ansi prints the selected line without the codes pet sent it.
-	o := testOptions(t, "sed 's/\\x1b\\[[0-9;]*m//g' | head -n 1",
-		snippet.SnippetInfo{Description: "one", Command: "echo one"})
-
-	wasNoColor := color.NoColor
-	color.NoColor = false
-	t.Cleanup(func() { color.NoColor = wasNoColor })
-	o.flags.color = true
-
-	picked, err := o.picker().selected(true, nil)
-	require.NoError(t, err)
-	require.Len(t, picked, 1)
-	assert.Equal(t, "echo one", picked[0].Command)
-}
-
-func TestPickerKeepsColourWhenItsOutputIsCaptured(t *testing.T) {
-	requirePOSIX(t)
-
-	dir := t.TempDir()
-	input := filepath.Join(dir, "picker-input")
-	o := testOptions(t, "tee "+input+" | head -n 1",
-		snippet.SnippetInfo{Description: "one", Command: "echo one", Tag: []string{"demo"}})
-	o.flags.color = true
-
-	wasNoColor := color.NoColor
-	color.NoColor = true
-	t.Cleanup(func() { color.NoColor = wasNoColor })
-
-	_, err := o.picker().selected(true, nil)
-	require.NoError(t, err)
-
-	data, err := os.ReadFile(input)
-	require.NoError(t, err)
-	assert.Contains(t, string(data), "\x1b[", "the picker keeps the colour codes")
-}
-
 func TestPickerReportsNoSnippets(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "cat")
-	_, err := o.picker().selected(true, nil)
+	o := testOptions(t)
+	_, err := o.picker().selected(true, runHints)
 	assert.ErrorContains(t, err, "no snippets yet")
 }
 
 func TestPickerReportsATagWithNoMatches(t *testing.T) {
-	requirePOSIX(t)
-
-	o := testOptions(t, "cat",
+	o := testOptions(t,
 		snippet.SnippetInfo{Description: "one", Command: "cmd", Tag: []string{"a"}})
 	o.flags.tag = "b"
 
-	_, err := o.picker().selected(true, nil)
+	_, err := o.picker().selected(true, runHints)
 	assert.ErrorContains(t, err, "no snippets tagged b")
 }

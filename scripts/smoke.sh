@@ -1,5 +1,6 @@
 #!/bin/sh
-# Exercises pet end to end without a terminal, using a stand-in for fzf.
+# Exercises the non-interactive pet commands end to end. The picker needs a
+# terminal, so search, exec and clip are covered by the Go tests instead.
 # Usage: ./scripts/smoke.sh [path-to-pet-binary]
 set -eu
 
@@ -58,12 +59,6 @@ exists() {
 config="$PET_CONFIG_DIR/config.toml"
 snippets="$PET_CONFIG_DIR/snippet.toml"
 
-# Replace the picker so the script does not need fzf or a terminal.
-set_picker() {
-	sed "s|^SelectCmd = .*|SelectCmd = '$1'|" "$config" >"$tmp/config.new"
-	mv "$tmp/config.new" "$config"
-}
-
 printf 'First run\n'
 out=$("$bin" version)
 contains "version runs" "pet version" "$out"
@@ -81,43 +76,6 @@ contains "list shows the second snippet" "Description: parameterised" "$out"
 
 out=$("$bin" list --oneline)
 contains "oneline shows description and command" "greeting" "$out"
-
-set_picker 'head -n 1'
-
-printf '\nSearching\n'
-out=$("$bin" search --raw)
-check "raw search returns the command text" "echo hello" "$out"
-
-err=$("$bin" search 2>&1 >/dev/null)
-contains "a captured search runs the command" "hello" "$err"
-out=$("$bin" search 2>/dev/null)
-check "a captured search leaves the buffer alone" "" "$out"
-
-set_picker 'sed -n 2p'
-out=$("$bin" search --raw)
-check "raw search keeps the placeholders" "echo <who=world>" "$out"
-
-set_picker 'false'
-out=$("$bin" search --raw)
-check "cancelling the picker prints nothing" "" "$out"
-
-set_picker 'exit 3'
-if out=$("$bin" search 2>&1); then
-	failmsg "a broken picker fails" "want: non-zero exit" "got: success"
-else
-	contains "a broken picker fails" "exit status 3" "$out"
-fi
-
-set_picker 'cat'
-
-printf '\nRunning\n'
-set_picker 'head -n 1'
-out=$("$bin" exec)
-contains "exec prints the command it runs" "> echo hello" "$out"
-contains "exec runs the command" "hello" "$out"
-
-out=$("$bin" exec --silent)
-check "silent hides the command line" "hello" "$out"
 
 printf '\nTags\n'
 printf 'echo tagged\ntagged snippet\nwork tools\n' | "$bin" new --tag
@@ -171,7 +129,6 @@ mkdir -p "$tmp/other"
 cat >"$tmp/other/config.toml" <<EOF
 [General]
 snippetfile = "$tmp/other/snippet.toml"
-selectcmd = "head -n 1"
 EOF
 cat >"$tmp/other/snippet.toml" <<'EOF'
 [[Snippets]]

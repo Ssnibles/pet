@@ -16,10 +16,6 @@ import (
 const (
 	// DefaultColumn is the width of the description column in pet list.
 	DefaultColumn = 40
-	// DefaultFormat is the snippet display format used when none is set.
-	DefaultFormat = "[$description]: $command $tags"
-	// DefaultSelectCmd is the interactive picker pet ships with.
-	DefaultSelectCmd = "fzf --ansi --layout=reverse --border --height=90% --pointer=* --cycle --no-scrollbar --prompt=Snippets:"
 	// DefaultRemoteFile is the file name used for remote snippets.
 	DefaultRemoteFile = "pet-snippet.toml"
 	// DefaultBackend is the sync backend used when none is set.
@@ -41,11 +37,9 @@ type General struct {
 	SnippetDirs []string
 	Editor      string
 	Column      int
-	SelectCmd   string
 	Backend     string
 	SortBy      string
 	Color       bool
-	Format      string
 	Cmd         []string
 }
 
@@ -77,28 +71,12 @@ type GHEGist struct {
 	AutoSync    bool `toml:"auto_sync"`
 }
 
-// SnippetFormat returns the configured display format or the default one.
-func (g General) SnippetFormat() string {
-	if g.Format == "" {
-		return DefaultFormat
-	}
-	return g.Format
-}
-
 // ColumnWidth returns the configured column width or the default one.
 func (g General) ColumnWidth() int {
 	if g.Column <= 0 {
 		return DefaultColumn
 	}
 	return g.Column
-}
-
-// SelectCommand returns the configured picker command or the default one.
-func (g General) SelectCommand() string {
-	if g.SelectCmd == "" {
-		return DefaultSelectCmd
-	}
-	return g.SelectCmd
 }
 
 // Load reads the config at filePath. When the file does not exist it writes a
@@ -129,9 +107,7 @@ func create(filePath string) (*Config, error) {
 	cfg.General.SnippetFile = filepath.Join(dir, "snippet.toml")
 	cfg.General.Editor = DefaultEditor()
 	cfg.General.Column = DefaultColumn
-	cfg.General.SelectCmd = DefaultSelectCmd
 	cfg.General.Backend = DefaultBackend
-	cfg.General.Format = DefaultFormat
 	cfg.Gist.FileName = DefaultRemoteFile
 	cfg.GHEGist.FileName = DefaultRemoteFile
 	cfg.GitLab.FileName = DefaultRemoteFile

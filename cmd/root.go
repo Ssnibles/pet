@@ -21,6 +21,8 @@ type options struct {
 	configFile string
 	config     *config.Config
 	flags      flags
+	// choose opens the picker. It is nil in normal use.
+	choose chooser
 }
 
 // flags holds the command line flags. Every command binds the subset it uses.

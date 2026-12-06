@@ -30,7 +30,7 @@ func newClipCmd(o *options) *cobra.Command {
 }
 
 func (o *options) runClip() error {
-	picked, err := o.picker().commands(o.pickerOptions(), o.flags.raw, copyHints)
+	picked, err := o.picker().commands(o.flags.raw, copyHints)
 	if err != nil {
 		return err
 	}

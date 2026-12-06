@@ -70,7 +70,7 @@ func TestPromptMultilineSkipsLeadingEmptyLines(t *testing.T) {
 }
 
 func TestCreateSnippetFromArguments(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 
 	var out bytes.Buffer
 	err := o.createSnippet(mockInput("a description\n"), &out, []string{"echo", "hello"})
@@ -86,7 +86,7 @@ func TestCreateSnippetFromArguments(t *testing.T) {
 }
 
 func TestCreateSnippetPromptsForEverything(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 	o.flags.askTags = true
 
 	var out bytes.Buffer
@@ -101,7 +101,7 @@ func TestCreateSnippetPromptsForEverything(t *testing.T) {
 }
 
 func TestCreateSnippetMultiline(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 	o.flags.multiLine = true
 
 	var out bytes.Buffer
@@ -114,7 +114,7 @@ func TestCreateSnippetMultiline(t *testing.T) {
 }
 
 func TestCreateSnippetRejectsDuplicateDescription(t *testing.T) {
-	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "taken", Command: "echo old"})
+	o := testOptions(t, snippet.SnippetInfo{Description: "taken", Command: "echo old"})
 
 	var out bytes.Buffer
 	err := o.createSnippet(mockInput("taken\n"), &out, []string{"echo", "new"})
@@ -125,7 +125,7 @@ func TestCreateSnippetRejectsDuplicateDescription(t *testing.T) {
 }
 
 func TestCreateSnippetCancel(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 
 	var out bytes.Buffer
 	err := o.createSnippet(mockInput(""), &out, nil)
@@ -145,7 +145,6 @@ func TestCreateSnippetExpandsTildeInTheMainFile(t *testing.T) {
 	o := &options{
 		config: &config.Config{General: config.General{
 			SnippetFile: "~/.config/pet/snippet.toml",
-			SelectCmd:   "cat",
 		}},
 		flags: flags{delimiter: "; "},
 	}
@@ -159,7 +158,7 @@ func TestCreateSnippetExpandsTildeInTheMainFile(t *testing.T) {
 }
 
 func TestCreateSnippetWritesOnlyToTheMainFile(t *testing.T) {
-	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "existing", Command: "echo old"})
+	o := testOptions(t, snippet.SnippetInfo{Description: "existing", Command: "echo old"})
 
 	dir := filepath.Join(t.TempDir(), "dir")
 	require.NoError(t, os.Mkdir(dir, 0o755))
@@ -206,7 +205,7 @@ func TestLastSnippetLineEmptyFile(t *testing.T) {
 }
 
 func TestRunnerRejectsMissingEditor(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 	err := o.runner().edit("", o.config.General.SnippetFile, 0)
 	assert.ErrorContains(t, err, "no editor configured")
 }
@@ -224,12 +223,12 @@ func TestRunnerPrefixIsNotMutated(t *testing.T) {
 }
 
 func TestAutoSyncIsSkippedByDefault(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 	assert.NoError(t, o.autoSync())
 }
 
 func TestAutoSyncNeedsCredentials(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 	o.config.Gist.AutoSync = true
 
 	assert.ErrorIs(t, o.autoSync(), petSync.ErrNoToken)
@@ -248,7 +247,7 @@ func TestAutoSyncReadsTheBackendSetting(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o := testOptions(t, "cat")
+			o := testOptions(t)
 			o.config.General.Backend = tt.backend
 			tt.enable(o)
 
@@ -258,7 +257,7 @@ func TestAutoSyncReadsTheBackendSetting(t *testing.T) {
 }
 
 func TestAutoSyncIgnoresAnotherBackendsSetting(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 	o.config.General.Backend = "gitlab"
 	o.config.Gist.AutoSync = true
 
@@ -266,7 +265,7 @@ func TestAutoSyncIgnoresAnotherBackendsSetting(t *testing.T) {
 }
 
 func TestCreateSnippetConfirms(t *testing.T) {
-	o := testOptions(t, "cat")
+	o := testOptions(t)
 
 	var out bytes.Buffer
 	require.NoError(t, o.createSnippet(mockInput("a description\n"), &out, []string{"echo", "hi"}))
@@ -274,7 +273,7 @@ func TestCreateSnippetConfirms(t *testing.T) {
 }
 
 func TestDropEmptySnippets(t *testing.T) {
-	o := testOptions(t, "cat",
+	o := testOptions(t,
 		snippet.SnippetInfo{Description: "keep me", Command: "echo hi"},
 		snippet.SnippetInfo{},
 		snippet.SnippetInfo{Command: "echo only a command"},
@@ -289,7 +288,7 @@ func TestDropEmptySnippets(t *testing.T) {
 }
 
 func TestDropEmptySnippetsRemovesTheLastSnippet(t *testing.T) {
-	o := testOptions(t, "cat", snippet.SnippetInfo{})
+	o := testOptions(t, snippet.SnippetInfo{})
 
 	require.NoError(t, o.dropEmptySnippets())
 
@@ -299,7 +298,7 @@ func TestDropEmptySnippetsRemovesTheLastSnippet(t *testing.T) {
 }
 
 func TestDropEmptySnippetsLeavesAFullFileAlone(t *testing.T) {
-	o := testOptions(t, "cat", snippet.SnippetInfo{Description: "keep me", Command: "echo hi"})
+	o := testOptions(t, snippet.SnippetInfo{Description: "keep me", Command: "echo hi"})
 	file := o.config.General.SnippetFile
 
 	require.NoError(t, o.dropEmptySnippets())
