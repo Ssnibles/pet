@@ -190,6 +190,9 @@ func newModel(list []snippet.SnippetInfo, opts Options) *model {
 
 	m.input = textinput.New()
 	ui.ConfigureInput(&m.input)
+	// Bind the caret to the picker's renderer. The default style detects
+	// colour from stdout, which a shell binding captures, leaving no caret.
+	m.input.Cursor.Style = m.styles.Selection
 	m.input.Prompt = "Snippets> "
 	m.input.PromptStyle = m.styles.Accent
 	m.input.SetValue(opts.Query)

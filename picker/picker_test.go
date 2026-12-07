@@ -759,3 +759,10 @@ func TestCtrlRClearsTheQuery(t *testing.T) {
 	assert.Len(t, m.matches, 3)
 	assert.Equal(t, 0, m.cursor)
 }
+
+func TestPickerCaretUsesThePickerRenderer(t *testing.T) {
+	m := newModel(testSnippets(), Options{})
+
+	assert.Equal(t, m.styles.Selection, m.input.Cursor.Style,
+		"the caret must not fall back to the default renderer")
+}
