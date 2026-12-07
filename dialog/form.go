@@ -155,13 +155,19 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cancel = true
 			return m, tea.Quit
 		case "enter":
-			if !m.ready() || !m.valid() {
+			if ok, cmd := m.ready(); !ok {
+				return m, cmd
+			}
+			if !m.valid() {
 				return m, nil
 			}
 			m.done = true
 			return m, tea.Quit
 		case "alt+enter":
-			if !m.ready() || !m.valid() {
+			if ok, cmd := m.ready(); !ok {
+				return m, cmd
+			}
+			if !m.valid() {
 				return m, nil
 			}
 			// Terminals send the same byte for enter and ctrl+enter, so the
@@ -169,15 +175,15 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.done = true
 			m.insert = true
 			return m, tea.Quit
-		case "tab", "down":
-			m.move(1)
-			return m, nil
-		case "shift+tab", "up":
-			m.move(-1)
-			return m, nil
+		case "tab", "down", "ctrl+j":
+			cmd := m.move(1)
+			return m, cmd
+		case "shift+tab", "up", "ctrl+k":
+			cmd := m.move(-1)
+			return m, cmd
 		case "ctrl+r":
-			m.clearFields()
-			return m, nil
+			cmd := m.clearFields()
+			return m, cmd
 		case "left", "right":
 			// Cycling takes the arrow keys only where there is something to
 			// cycle; everywhere else they belong to the text cursor.
@@ -347,28 +353,32 @@ func (m *form) resize(width int) {
 
 // ready reports whether every required field has a value. When one does not,
 // it takes the focus so the user can see what is missing.
-func (m *form) ready() bool {
+// ready reports whether every required field has a value. When one does not,
+// it takes the focus and returns the command that starts that cursor blinking.
+func (m *form) ready() (bool, tea.Cmd) {
 	for i := range m.fields {
 		if m.fields[i].required && strings.TrimSpace(m.fields[i].input.Value()) == "" {
-			m.focusOn(i)
-			return false
+			return false, m.focusOn(i)
 		}
 	}
-	return true
+	return true, nil
 }
 
-func (m *form) move(delta int) {
+func (m *form) move(delta int) tea.Cmd {
 	if len(m.fields) == 0 {
-		return
+		return nil
 	}
-	m.focusOn((m.focus + delta + len(m.fields)) % len(m.fields))
+	return m.focusOn((m.focus + delta + len(m.fields)) % len(m.fields))
 }
 
-func (m *form) focusOn(i int) {
+// focusOn moves the focus and returns the command that starts the new
+// cursor blinking.
+func (m *form) focusOn(i int) tea.Cmd {
 	m.fields[m.focus].input.Blur()
 	m.focus = i
-	m.fields[m.focus].input.Focus()
+	cmd := m.fields[m.focus].input.Focus()
 	m.focusStyles()
+	return cmd
 }
 
 // focusStyles dresses the focused field like the picker's cursor row, so the
@@ -560,7 +570,7 @@ func (m *form) valid() bool {
 
 // clearFields empties every field and puts the focus back on the first, so the
 // form can be started again without closing it.
-func (m *form) clearFields() {
+func (m *form) clearFields() tea.Cmd {
 	for i := range m.fields {
 		m.fields[i].input.SetValue("")
 		m.fields[i].option = 0
@@ -568,6 +578,7 @@ func (m *form) clearFields() {
 	m.err = ""
 
 	if len(m.fields) > 0 {
-		m.focusOn(0)
+		return m.focusOn(0)
 	}
+	return nil
 }

@@ -50,8 +50,12 @@ func key(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyCtrlK}
 	case "ctrl+h":
 		return tea.KeyMsg{Type: tea.KeyCtrlH}
+	case "ctrl+l":
+		return tea.KeyMsg{Type: tea.KeyCtrlL}
 	case "ctrl+r":
 		return tea.KeyMsg{Type: tea.KeyCtrlR}
+	case "ctrl+w":
+		return tea.KeyMsg{Type: tea.KeyCtrlW}
 	case "esc":
 		return tea.KeyMsg{Type: tea.KeyEsc}
 	case "up":
@@ -184,6 +188,12 @@ func TestFormMoveFocusWithTabAndArrows(t *testing.T) {
 
 	m = press(m, "shift+tab")
 	assert.Equal(t, 1, m.focus)
+
+	m = press(m, "ctrl+j")
+	assert.Equal(t, 2, m.focus, "ctrl+j moves down a field")
+
+	m = press(m, "ctrl+k")
+	assert.Equal(t, 1, m.focus, "ctrl+k moves up a field")
 }
 
 func TestFormCancel(t *testing.T) {
@@ -507,27 +517,26 @@ func TestABlinkDoesNotClearTheError(t *testing.T) {
 	assert.Contains(t, strings.Join(bodyLines(m), "\n"), "taken")
 }
 
-func TestCtrlJAndCtrlKMoveTheCaret(t *testing.T) {
+func TestCtrlHAndCtrlLMoveTheCaret(t *testing.T) {
 	m := newForm(Content{}, []Field{
 		{Label: "Command", Value: "abc"},
 		{Label: "Description"},
 	}, 60, nil)
 	require.Equal(t, 3, m.fields[0].input.Position(), "the caret starts at the end")
 
-	m = press(m, "ctrl+j")
-	assert.Equal(t, 2, m.fields[0].input.Position(), "ctrl+j moves left")
+	m = press(m, "ctrl+h")
+	assert.Equal(t, 2, m.fields[0].input.Position(), "ctrl+h moves left")
 	assert.Equal(t, 0, m.focus, "the field focus stays put")
 
-	m = press(m, "ctrl+k")
-	assert.Equal(t, 3, m.fields[0].input.Position(), "ctrl+k moves right")
+	m = press(m, "ctrl+l")
+	assert.Equal(t, 3, m.fields[0].input.Position(), "ctrl+l moves right")
 	assert.Equal(t, 0, m.focus)
 }
 
-func TestCtrlBackspaceDeletesAWord(t *testing.T) {
+func TestCtrlWDeletesAWord(t *testing.T) {
 	m := newForm(Content{}, []Field{{Label: "Command", Value: "one two"}}, 60, nil)
 
-	// Most terminals send ctrl+backspace as ctrl+h.
-	m = press(m, "ctrl+h")
+	m = press(m, "ctrl+w")
 	assert.Equal(t, "one ", m.fields[0].input.Value())
 }
 
@@ -545,17 +554,16 @@ func TestCtrlRClearsEveryField(t *testing.T) {
 	assert.Equal(t, 0, m.focus, "the focus goes back to the first field")
 }
 
-func TestFormCursorIsSteady(t *testing.T) {
+func TestFocusStartsTheBlink(t *testing.T) {
 	m := newForm(Content{}, []Field{
 		{Label: "A", Value: "a"},
 		{Label: "B", Value: "b"},
 	}, 60, nil)
-	m = press(m, "tab")
 
-	// A blink message must not hide a steady caret.
-	next, _ := m.Update(cursor.BlinkMsg{})
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = next.(*form)
 
-	assert.Equal(t, cursor.CursorStatic, m.fields[1].input.Cursor.Mode())
-	assert.False(t, m.fields[1].input.Cursor.Blink, "the caret stays visible")
+	assert.Equal(t, 1, m.focus)
+	assert.NotNil(t, cmd, "the new cursor is told to blink")
+	assert.False(t, m.fields[1].input.Cursor.Blink, "the caret starts visible")
 }

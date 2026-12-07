@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -737,9 +736,9 @@ func TestCtrlJAndCtrlKMoveTheList(t *testing.T) {
 	assert.Equal(t, 0, m.cursor)
 }
 
-func TestPickerCursorIsSteady(t *testing.T) {
+func TestPickerStartsTheBlink(t *testing.T) {
 	m := newModel(testSnippets(), Options{})
-	assert.Equal(t, cursor.CursorStatic, m.input.Cursor.Mode(), "the caret stays visible")
+	assert.NotNil(t, m.Init(), "the search line cursor blinks")
 }
 
 func TestCtrlNStillMovesTheList(t *testing.T) {
@@ -765,4 +764,28 @@ func TestPickerCaretUsesThePickerRenderer(t *testing.T) {
 
 	assert.Equal(t, m.styles.Selection, m.input.Cursor.Style,
 		"the caret must not fall back to the default renderer")
+}
+
+func TestCtrlHAndCtrlLMoveTheQueryCaret(t *testing.T) {
+	m := newModel(testSnippets(), Options{})
+	m.resize(80, 24)
+	setQuery(m, "abc")
+	m.input.CursorEnd()
+	require.Equal(t, 3, m.input.Position())
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlH})
+	assert.Equal(t, 2, m.input.Position(), "ctrl+h moves the caret left")
+	assert.Equal(t, 0, m.cursor, "the list cursor stays put")
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	assert.Equal(t, 3, m.input.Position(), "ctrl+l moves the caret right")
+}
+
+func TestCtrlWDeletesAWordInTheQuery(t *testing.T) {
+	m := newModel(testSnippets(), Options{})
+	setQuery(m, "one two")
+	m.input.CursorEnd()
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlW})
+	assert.Equal(t, "one ", m.input.Value())
 }

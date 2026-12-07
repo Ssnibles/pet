@@ -117,9 +117,10 @@ must be writable; otherwise the message stays in the window and nothing is
 saved. If the file is not `snippetfile` and not below `snippetdirs`, pet says so
 after saving, because `pet list` will not show it until it is configured.
 
-Both forms use the same editing keys: `ctrl+j` and `ctrl+k` move the caret,
-`ctrl+backspace` deletes a word, and `ctrl+r` clears every field. `tab`,
-`shift+tab` and the up and down arrows move between fields.
+Both forms use vim keys: `ctrl+h` and `ctrl+l` move the caret, `ctrl+j` and
+`ctrl+k` move between fields, `ctrl+w` deletes a word and `ctrl+r` clears every
+field. `tab`, `shift+tab` and the up and down arrows move between fields too,
+and Backspace deletes one character.
 
 The same choice is on the command line with `--file`, for the paths that do not
 open a window:
@@ -178,20 +179,19 @@ The parameter form takes:
 
 | Key | Action |
 | --- | --- |
-| `tab`, `down` | next parameter |
-| `shift+tab`, `up` | previous parameter |
+| `tab`, `down`, `ctrl+j` | next parameter |
+| `shift+tab`, `up`, `ctrl+k` | previous parameter |
 | `left`, `right` | cycle through the default values of a parameter that has several |
-| `ctrl+j`, `ctrl+k` | move the caret left and right in the focused field |
-| `ctrl+backspace` | delete the word before the caret |
+| `ctrl+h`, `ctrl+l` | move the caret left and right in the focused field |
+| `ctrl+w` | delete the word before the caret |
 | `ctrl+r` | clear every field |
 | `enter` | run the command |
 | `alt+enter` | print the command as text, or insert it at the shell line when `pet search` is bound to a key |
 | `esc`, `ctrl+c` | cancel |
 
-Most terminals send `ctrl+backspace` as `ctrl+h`, and pet accepts both. The
-readline keys still work too: `ctrl+a` and `ctrl+e` jump to the start and end of
-the line, `ctrl+u` deletes to the start and `ctrl+w` deletes the word before
-the caret.
+Backspace deletes one character and `ctrl+w` deletes the word before the caret.
+The readline keys still work too: `ctrl+a` and `ctrl+e` jump to the start and end
+of the line, and `ctrl+u` deletes to the start.
 
 `ctrl+enter` cannot be bound for the second action: a terminal sends the same
 character for `enter` and `ctrl+enter`, so pet has no way to tell them apart.
@@ -706,7 +706,8 @@ the list is longer than the screen.
 | `down`, `ctrl+j`, `ctrl+n` | next snippet |
 | `up`, `ctrl+k`, `ctrl+p` | previous snippet |
 | `pgdown`, `pgup` | move by a screen |
-| `ctrl+backspace` | delete the word before the caret in the search line |
+| `ctrl+h`, `ctrl+l` | move the caret in the search line |
+| `ctrl+w` | delete the word before the caret in the search line |
 | `ctrl+r` | clear the search line |
 | `tab` | mark the hovered snippet and move down |
 | `shift+tab` | mark the hovered snippet and move up |
