@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,4 +65,24 @@ func TestConfigureCanRepairABrokenConfig(t *testing.T) {
 	cmd.SetArgs([]string{"--config", file, "configure"})
 
 	require.NoError(t, cmd.Execute())
+}
+
+func TestCompletionIgnoresABrokenConfig(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(file, []byte("this is not toml"), 0o600))
+
+	cmd := NewRootCmd()
+	cmd.SetArgs([]string{"--config", file, "completion", "bash"})
+
+	require.NoError(t, cmd.Execute())
+}
+
+func TestCommandsWriteToTheCobraWriter(t *testing.T) {
+	var out bytes.Buffer
+	cmd := NewRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"version"})
+
+	require.NoError(t, cmd.Execute())
+	assert.Equal(t, "pet version dev\n", out.String())
 }

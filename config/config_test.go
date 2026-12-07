@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/knqyf263/pet/theme"
+	toml "github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,12 +37,23 @@ func TestDefaultDirUsesPETConfigDir(t *testing.T) {
 	assert.True(t, fi.IsDir())
 }
 
-func TestLoadCreatesDefaultConfig(t *testing.T) {
+func TestLoadDoesNotCreateAnything(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("PET_CONFIG_DIR", filepath.Join(dir, "config"))
+	file := filepath.Join(dir, "config.toml")
+
+	_, err := Load(file)
+	require.Error(t, err)
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "reading the config must not write anything")
+}
+
+func TestEnsureCreatesDefaultConfig(t *testing.T) {
+	dir := t.TempDir()
 	file := filepath.Join(dir, "config", "config.toml")
 
-	cfg, err := Load(file)
+	cfg, err := Ensure(file)
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, cfg.General.SnippetFile)
@@ -63,15 +75,26 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 	assert.NoError(t, err, "the snippet file is created")
 }
 
-func TestLoadDoesNotTruncateAnExistingSnippetFile(t *testing.T) {
+func TestEnsureKeepsTheSnippetFileBesideTheConfig(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("PET_CONFIG_DIR", dir)
+	t.Setenv("PET_CONFIG_DIR", filepath.Join(t.TempDir(), "elsewhere"))
+	file := filepath.Join(dir, "config.toml")
+
+	cfg, err := Ensure(file)
+	require.NoError(t, err)
+
+	assert.Equal(t, filepath.Join(dir, "snippet.toml"), cfg.General.SnippetFile,
+		"a config kept elsewhere keeps its snippets with it")
+}
+
+func TestEnsureDoesNotTruncateAnExistingSnippetFile(t *testing.T) {
+	dir := t.TempDir()
 	file := filepath.Join(dir, "config.toml")
 
 	snippetFile := filepath.Join(dir, "snippet.toml")
 	require.NoError(t, os.WriteFile(snippetFile, []byte("precious"), 0o600))
 
-	cfg, err := Load(file)
+	cfg, err := Ensure(file)
 	require.NoError(t, err)
 	assert.Equal(t, snippetFile, cfg.General.SnippetFile)
 
@@ -144,4 +167,23 @@ func TestLoadRejectsBrokenConfig(t *testing.T) {
 
 	_, err := Load(file)
 	assert.ErrorContains(t, err, "parse config")
+}
+
+func TestExampleConfigIsValid(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "misc", "example-config.toml"))
+	require.NoError(t, err)
+
+	unknown, err := UnknownKeys(data)
+	require.NoError(t, err)
+	assert.Empty(t, unknown, "the example shows only keys pet understands")
+
+	var cfg Config
+	require.NoError(t, toml.Unmarshal(data, &cfg))
+	assert.NotEmpty(t, cfg.General.SnippetFile)
+	assert.NotEmpty(t, cfg.General.SnippetDirs)
+	assert.NotEmpty(t, cfg.General.Editor)
+	assert.NotEmpty(t, cfg.Theme.Accent)
+	assert.NotEmpty(t, cfg.Gist.FileName)
+	assert.NotEmpty(t, cfg.GHEGist.BaseUrl)
+	assert.NotEmpty(t, cfg.GitLab.Url)
 }

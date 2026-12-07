@@ -1,0 +1,68 @@
+# pet configuration. Every key pet understands is shown here; delete or empty
+# the ones you do not use. Paths may be absolute or start with ~.
+
+[General]
+# The main snippet file: where new snippets go by default, and one of the files
+# pet reads.
+snippetfile = "~/.config/pet/snippet.toml"
+
+# Extra directories of .toml snippet files that pet reads. pet sync only syncs
+# snippetfile, so keep these in version control yourself.
+snippetdirs = ["~/snippets"]
+
+# Used by pet edit, pet new --editor and pet configure. When empty, $EDITOR is
+# used, then a sensible default.
+editor = "vim"
+
+# Width of the description column in pet list --oneline.
+column = 40
+
+# Sync backend: gist, ghe or gitlab.
+backend = "gist"
+
+# Order for pet list and the picker: recency (default), description, command,
+# output or usage. A leading - reverses it.
+sortby = "usage"
+
+# Colour the description, command and tag columns in the picker. The accent
+# colour for the prompt, cursor and parameters is always used.
+color = true
+
+# Shell prefix used to run a snippet. Leave it out for sh -c.
+cmd = ["sh", "-c"]
+
+[Theme]
+# 256-colour indexes or hex colours. An empty value keeps the default.
+accent = "212"       # prompt, cursor bar, parameters and query matches
+text = "252"         # selected row text and the key hints
+description = "245"  # description column, form title and labels
+command = "252"      # command column and form preview
+tag = "245"          # tags in the preview
+muted = "245"        # column headers, counts and the preview label
+dim = "240"          # dividers, panel border and hint text
+selection = "237"    # cursor row and focused field background
+
+[Gist]
+file_name = "pet-snippet.toml"
+access_token = ""
+gist_id = ""
+public = false
+auto_sync = false
+
+[GHEGist]
+base_url = "https://github.example.com/api/v3"
+upload_url = "https://github.example.com/api/v3"
+file_name = "pet-snippet.toml"
+access_token = ""
+gist_id = ""
+public = false
+auto_sync = false
+
+[GitLab]
+file_name = "pet-snippet.toml"
+access_token = ""
+url = "https://gitlab.example.com"
+id = ""
+visibility = "private"
+skip_ssl = false
+auto_sync = false

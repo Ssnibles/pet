@@ -86,6 +86,44 @@ contains "list accepts comma separated tags" "tagged snippet" "$out"
 out=$("$bin" list --tags nothing)
 check "list with an unknown tag is empty" "" "$out"
 
+out=$("$bin" tags)
+contains "tags counts a tag" "work" "$out"
+
+printf '\nCreating without prompts\n'
+"$bin" new --description "flat list" --tags files ls -la
+out=$("$bin" list)
+contains "new --description writes the snippet" "flat list" "$out"
+
+printf '\nAdding to a chosen file\n'
+before=$(grep -c '\[\[Snippets\]\]' "$snippets")
+out=$("$bin" new --description "somewhere else" --file "$tmp/other.toml" echo elsewhere)
+contains "new --file says the file is not configured" "not in snippetfile or snippetdirs" "$out"
+check "new --file writes the file it names" "1" "$(grep -c 'Description' "$tmp/other.toml")"
+check "new --file leaves the main file alone" "$before" "$(grep -c '\[\[Snippets\]\]' "$snippets")"
+
+printf '\nPrinting for scripts\n'
+out=$("$bin" print greeting)
+check "print returns the command" "echo hello" "$out"
+out=$("$bin" print --raw parameterised)
+check "print --raw keeps the placeholder" "echo <who=world>" "$out"
+out=$("$bin" print --all echo)
+check "print --all returns each match" "3" "$(printf '%s\n' "$out" | grep -c '^echo ')"
+
+printf '\nMachine-readable list\n'
+out=$("$bin" list --format json)
+contains "json output names the fields" '"description": "greeting"' "$out"
+out=$("$bin" list --format toml)
+contains "toml output is a snippet file" "[[Snippets]]" "$out"
+
+printf '\nShell integration\n'
+out=$("$bin" init bash)
+contains "init prints a binding" "pet search" "$out"
+
+printf '\nDoctor\n'
+out=$("$bin" doctor)
+contains "doctor checks the config" "ok    config" "$out"
+contains "doctor checks the snippets" "ok    snippets" "$out"
+
 printf '\nSnippet directories\n'
 mkdir -p "$tmp/extra"
 cat >"$tmp/extra/extra.toml" <<'EOF'
@@ -100,9 +138,10 @@ mv "$tmp/config.new" "$config"
 out=$("$bin" list)
 contains "list reads snippet directories" "from a directory" "$out"
 
+before=$(grep -c '\[\[Snippets\]\]' "$snippets")
 printf 'echo from main\ndesc main\n\n' | "$bin" new
 count=$(grep -c '\[\[Snippets\]\]' "$snippets")
-check "a new snippet only goes to the main file" "4" "$count"
+check "a new snippet only goes to the main file" "$((before + 1))" "$count"
 extra=$(grep -c '\[\[Snippets\]\]' "$tmp/extra/extra.toml")
 check "the snippet directory is left alone" "1" "$extra"
 

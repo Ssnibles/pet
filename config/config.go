@@ -81,15 +81,12 @@ func (g General) ColumnWidth() int {
 	return g.Column
 }
 
-// Load reads the config at filePath. When the file does not exist it writes a
-// default config and creates the main snippet file.
+// Load reads the config at filePath. It reads only: a missing file is an
+// error, and nothing on disk changes.
 func Load(filePath string) (*Config, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("read config: %w", err)
-		}
-		return create(filePath)
+		return nil, fmt.Errorf("read config: %w", err)
 	}
 
 	cfg := &Config{}
@@ -99,11 +96,25 @@ func Load(filePath string) (*Config, error) {
 	return cfg, nil
 }
 
-func create(filePath string) (*Config, error) {
-	dir, err := DefaultDir()
-	if err != nil {
-		return nil, err
+// Ensure returns the config at filePath, writing a default one and an empty
+// snippet file on first use.
+func Ensure(filePath string) (*Config, error) {
+	_, err := os.Stat(filePath)
+	switch {
+	case err == nil:
+		return Load(filePath)
+	case errors.Is(err, fs.ErrNotExist):
+		return create(filePath)
+	default:
+		return nil, fmt.Errorf("stat config: %w", err)
 	}
+}
+
+// create writes a default config and the snippet file it points at. Both paths
+// sit in the config file's directory, so a config kept elsewhere keeps its
+// snippets with it.
+func create(filePath string) (*Config, error) {
+	dir := filepath.Dir(filePath)
 
 	cfg := &Config{}
 	cfg.General.SnippetFile = filepath.Join(dir, "snippet.toml")
@@ -116,28 +127,57 @@ func create(filePath string) (*Config, error) {
 	cfg.GitLab.FileName = DefaultRemoteFile
 	cfg.GitLab.Visibility = "private"
 
-	// Never truncate an existing snippet file: a user who deletes only the
-	// config would lose every snippet otherwise.
-	if _, err := os.Stat(cfg.General.SnippetFile); errors.Is(err, fs.ErrNotExist) {
-		f, err := os.OpenFile(cfg.General.SnippetFile, os.O_CREATE|os.O_WRONLY, 0o600)
-		if err != nil {
-			return nil, fmt.Errorf("create snippet file: %w", err)
-		}
-		_ = f.Close()
-	}
-
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-		return nil, fmt.Errorf("encode default config: %w", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create config directory: %w", err)
 	}
-	if err := os.WriteFile(filePath, buf.Bytes(), 0o600); err != nil {
-		return nil, fmt.Errorf("write config: %w", err)
+
+	createdSnippet, err := createFile(cfg.General.SnippetFile)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := writeConfig(filePath, cfg); err != nil {
+		// Do not leave a snippet file behind that no config points at.
+		if createdSnippet {
+			_ = os.Remove(cfg.General.SnippetFile)
+		}
+		return nil, err
 	}
 
 	return cfg, nil
+}
+
+// createFile creates an empty file when it is missing and reports whether it
+// did. An existing snippet file is never truncated: a user who deletes only
+// the config would lose every snippet otherwise.
+func createFile(name string) (bool, error) {
+	_, err := os.Stat(name)
+	switch {
+	case err == nil:
+		return false, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, fmt.Errorf("stat snippet file: %w", err)
+	}
+
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false, fmt.Errorf("create snippet file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return true, fmt.Errorf("close snippet file: %w", err)
+	}
+	return true, nil
+}
+
+func writeConfig(filePath string, cfg *Config) error {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
+		return fmt.Errorf("encode default config: %w", err)
+	}
+	if err := os.WriteFile(filePath, buf.Bytes(), 0o600); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	return nil
 }
 
 // DefaultEditor returns the editor to use when the config has none.

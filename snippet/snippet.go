@@ -16,18 +16,23 @@ import (
 
 type Snippets struct {
 	Snippets []SnippetInfo
+
+	// files are the files the snippets were loaded from. Saving after a removal
+	// uses them to empty a file that has no snippets left, which the snippets
+	// themselves no longer mention.
+	files []string
 }
 
 type SnippetInfo struct {
-	Filename    string `toml:"-"`
-	Description string
-	Command     string `toml:"command,multiline"`
-	Tag         []string
-	Output      string
+	Filename    string   `toml:"-" json:"filename"`
+	Description string   `json:"description"`
+	Command     string   `toml:"command,multiline" json:"command"`
+	Tag         []string `json:"tag"`
+	Output      string   `json:"output"`
 
 	// SearchChars holds the searchable text as fzf runes. It is filled when
 	// snippets are loaded so filtering does not rebuild it on every keystroke.
-	SearchChars util.Chars `toml:"-"`
+	SearchChars util.Chars `toml:"-" json:"-"`
 }
 
 // Store describes where snippets are read from and how they are ordered.
@@ -35,6 +40,8 @@ type Store struct {
 	File   string
 	Dirs   []string
 	SortBy string
+	// Usage holds the run counts by description, for the usage sort orders.
+	Usage map[string]int
 }
 
 // Load reads the main snippet file and, if includeDirs is set, every TOML
@@ -52,9 +59,10 @@ func (st Store) Load(includeDirs bool) (*Snippets, error) {
 			return nil, err
 		}
 		snippets.Snippets = append(snippets.Snippets, list...)
+		snippets.files = append(snippets.files, file)
 	}
 
-	snippets.Sort(st.SortBy)
+	snippets.Sort(st.SortBy, st.Usage)
 	snippets.PrepareSearch()
 	return snippets, nil
 }
@@ -137,19 +145,20 @@ func loadFile(file string) ([]SnippetInfo, error) {
 }
 
 // Save writes each snippet back to the file it came from. Snippets without a
-// filename go to mainFile, which is rewritten even when no snippet is left so
-// that removing the last one leaves an empty file.
-func (s *Snippets) Save(mainFile string) error {
-	if mainFile == "" {
-		return errors.New("no snippet file configured")
-	}
-
-	abs, err := path.Expand(mainFile)
+// filename go to the store's main file, which is rewritten even when no
+// snippet is left so that removing the last one leaves an empty file.
+func (st Store) Save(s *Snippets) error {
+	abs, err := st.Path()
 	if err != nil {
 		return err
 	}
 
 	byFile := map[string][]SnippetInfo{abs: nil}
+	for _, file := range s.files {
+		if _, ok := byFile[file]; !ok {
+			byFile[file] = nil
+		}
+	}
 	for _, sn := range s.Snippets {
 		file := abs
 		if sn.Filename != "" {
@@ -202,6 +211,16 @@ func (st Store) Write(data []byte) error {
 	return writeFile(file, data)
 }
 
+// Backup writes data to the main snippet file's .bak neighbour, so a download
+// that replaces local work can be undone.
+func (st Store) Backup(data []byte) error {
+	file, err := st.Path()
+	if err != nil {
+		return err
+	}
+	return writeFile(file+".bak", data)
+}
+
 // TOML returns the snippets as a TOML document.
 func (s *Snippets) TOML() (string, error) {
 	var buf bytes.Buffer
@@ -212,8 +231,9 @@ func (s *Snippets) TOML() (string, error) {
 }
 
 // Sort orders snippets by the configured key. A leading "-" reverses the
-// order. Unknown or empty keys leave the order untouched.
-func (s *Snippets) Sort(sortBy string) {
+// order. Unknown or empty keys leave the order untouched. The usage key
+// compares the run counts, which the store passes in.
+func (s *Snippets) Sort(sortBy string, usage map[string]int) {
 	key := strings.TrimPrefix(strings.TrimPrefix(sortBy, "-"), "+")
 
 	var cmp func(a, b SnippetInfo) int
@@ -224,6 +244,8 @@ func (s *Snippets) Sort(sortBy string) {
 		cmp = func(a, b SnippetInfo) int { return strings.Compare(a.Description, b.Description) }
 	case "output":
 		cmp = func(a, b SnippetInfo) int { return strings.Compare(a.Output, b.Output) }
+	case "usage":
+		cmp = func(a, b SnippetInfo) int { return usage[a.Description] - usage[b.Description] }
 	case "recency", "":
 		if sortBy == "-recency" {
 			slices.Reverse(s.Snippets)
@@ -266,6 +288,28 @@ func (s *Snippets) FindByDescription(description string) (SnippetInfo, bool) {
 		}
 	}
 	return SnippetInfo{}, false
+}
+
+// Remove drops the snippets that match the given ones by file, description and
+// command, and reports how many it removed.
+func (s *Snippets) Remove(targets []SnippetInfo) int {
+	kept := make([]SnippetInfo, 0, len(s.Snippets))
+	for _, sn := range s.Snippets {
+		if !slices.ContainsFunc(targets, func(t SnippetInfo) bool { return t.Same(sn) }) {
+			kept = append(kept, sn)
+		}
+	}
+
+	removed := len(s.Snippets) - len(kept)
+	s.Snippets = kept
+	return removed
+}
+
+// Same reports whether two entries are the same snippet. The command is part of
+// the identity so that removing one of two snippets that share a description
+// removes only the chosen one.
+func (s SnippetInfo) Same(other SnippetInfo) bool {
+	return s.Filename == other.Filename && s.Description == other.Description && s.Command == other.Command
 }
 
 // SearchText is the text the picker matches against.

@@ -63,17 +63,20 @@ func testOptionsWith(t *testing.T, choose chooser, snippets ...snippet.SnippetIn
 	file := filepath.Join(dir, "snippet.toml")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	if len(snippets) > 0 {
-		require.NoError(t, (&snippet.Snippets{Snippets: snippets}).Save(file))
+		require.NoError(t, snippet.Store{File: file}.Save(&snippet.Snippets{Snippets: snippets}))
 	}
 
-	return &options{
+	o := &options{
 		configFile: filepath.Join(dir, "config.toml"),
 		config: &config.Config{General: config.General{
 			SnippetFile: file,
 		}},
-		flags:  flags{delimiter: "; "},
 		choose: choose,
 	}
+	o.search.delimiter = defaultDelimiter
+	o.clip.delimiter = defaultDelimiter
+	o.exec.delimiter = defaultDelimiter
+	return o
 }
 
 func readSnippets(t *testing.T, file string) *snippet.Snippets {

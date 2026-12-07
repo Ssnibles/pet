@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/briandowns/spinner"
 	"github.com/google/go-github/v74/github"
 	"github.com/knqyf263/pet/config"
 	"golang.org/x/oauth2"
+	"golang.org/x/term"
 )
 
 const (
@@ -120,6 +122,7 @@ func (g *gistClient) GetSnippet(ctx context.Context) (*Remote, error) {
 	}, nil
 }
 
+// UploadSnippet replaces the remote file with content.
 func (g *gistClient) UploadSnippet(ctx context.Context, content string) error {
 	gist := &github.Gist{
 		Description: github.Ptr("description"),
@@ -156,6 +159,7 @@ func (g *gistClient) UploadSnippet(ctx context.Context, content string) error {
 func githubClient(token, baseURL, uploadURL string) (*github.Client, error) {
 	httpClient := oauth2.NewClient(context.Background(),
 		oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}))
+	httpClient.Timeout = requestTimeout
 
 	if baseURL == "" {
 		return github.NewClient(httpClient), nil
@@ -190,7 +194,13 @@ func validateURL(raw string) error {
 }
 
 // withSpinner runs fn behind a spinner so slow network calls show progress.
+// Progress is skipped when stdout is not a terminal, where the escape codes
+// would corrupt captured output.
 func withSpinner(suffix string, fn func() error) error {
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		return fn()
+	}
+
 	s := spinner.New(spinner.CharSets[14], 100*time.Millisecond)
 	s.Suffix = " " + suffix
 	s.Start()

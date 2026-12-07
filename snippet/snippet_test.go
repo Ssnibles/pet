@@ -16,7 +16,7 @@ func sn(description, command string, tags ...string) SnippetInfo {
 func writeSnippets(t *testing.T, file string, list ...SnippetInfo) {
 	t.Helper()
 	s := &Snippets{Snippets: list}
-	require.NoError(t, s.Save(file))
+	require.NoError(t, Store{File: file}.Save(s))
 }
 
 func TestLoad(t *testing.T) {
@@ -165,7 +165,7 @@ func TestSaveWritesAllFiles(t *testing.T) {
 		sn("main", "cmd"),
 		{Filename: otherFile, Description: "other", Command: "cmd"},
 	}}
-	require.NoError(t, s.Save(mainFile))
+	require.NoError(t, Store{File: mainFile}.Save(s))
 
 	mainGot, err := Store{File: mainFile}.Load(false)
 	require.NoError(t, err)
@@ -187,7 +187,7 @@ func TestSaveExpandsTildeInAFilename(t *testing.T) {
 	s := &Snippets{Snippets: []SnippetInfo{
 		{Filename: "~/other.toml", Description: "other", Command: "cmd"},
 	}}
-	require.NoError(t, s.Save(mainFile))
+	require.NoError(t, Store{File: mainFile}.Save(s))
 
 	got, err := Store{File: filepath.Join(home, "other.toml")}.Load(false)
 	require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestSaveEmptiesTheMainFileWhenNoSnippetsRemain(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "snippets.toml")
 	writeSnippets(t, file, sn("removed", "cmd"))
 
-	require.NoError(t, (&Snippets{}).Save(file))
+	require.NoError(t, Store{File: file}.Save(&Snippets{}))
 
 	data, err := os.ReadFile(file)
 	require.NoError(t, err)
@@ -208,7 +208,7 @@ func TestSaveEmptiesTheMainFileWhenNoSnippetsRemain(t *testing.T) {
 
 func TestSaveRejectsEmptyMainFile(t *testing.T) {
 	s := &Snippets{Snippets: []SnippetInfo{sn("x", "cmd")}}
-	assert.ErrorContains(t, s.Save(""), "no snippet file configured")
+	assert.ErrorContains(t, Store{}.Save(s), "no snippet file configured")
 }
 
 func TestSaveCreatesOwnerOnlyFile(t *testing.T) {
@@ -276,7 +276,7 @@ func TestSort(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.sortBy, func(t *testing.T) {
 			s := list()
-			s.Sort(tt.sortBy)
+			s.Sort(tt.sortBy, nil)
 			assert.Equal(t, tt.want, descriptions(s))
 		})
 	}
@@ -326,7 +326,7 @@ func TestSortIsStable(t *testing.T) {
 		{Description: "same", Command: "third"},
 	}}
 
-	s.Sort("description")
+	s.Sort("description", nil)
 
 	assert.Equal(t, "first", s.Snippets[0].Command)
 	assert.Equal(t, "second", s.Snippets[1].Command)
@@ -338,4 +338,29 @@ func TestPrepareSearchLowercasesTheText(t *testing.T) {
 
 	s.PrepareSearch()
 	assert.Equal(t, "search todo/fixme rg -n 'todo|fixme' git", s.SearchChars.ToString())
+}
+
+func TestSaveEmptiesAFileWhoseSnippetsWereAllRemoved(t *testing.T) {
+	dir := t.TempDir()
+	mainFile := filepath.Join(dir, "snippets.toml")
+	otherFile := filepath.Join(dir, "other.toml")
+	writeSnippets(t, mainFile, sn("main", "cmd"))
+	require.NoError(t, Store{File: otherFile}.Save(&Snippets{Snippets: []SnippetInfo{sn("other", "cmd")}}))
+
+	store := Store{File: mainFile, Dirs: []string{dir}}
+	list, err := store.Load(true)
+	require.NoError(t, err)
+	require.Len(t, list.Snippets, 2)
+
+	removed := list.Remove([]SnippetInfo{{Filename: otherFile, Description: "other", Command: "cmd"}})
+	require.Equal(t, 1, removed)
+	require.NoError(t, store.Save(list))
+
+	data, err := os.ReadFile(otherFile)
+	require.NoError(t, err)
+	assert.Empty(t, data, "the emptied file is rewritten, not left behind")
+
+	mainLeft, err := Store{File: mainFile}.Load(false)
+	require.NoError(t, err)
+	assert.Len(t, mainLeft.Snippets, 1)
 }

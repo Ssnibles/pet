@@ -39,8 +39,9 @@ func (r runner) edit(editor, file string, line int) error {
 	return r.run(editorCommand(editor, file, line), os.Stdin, os.Stdout)
 }
 
-// ExitStatus reports that a command pet ran exited non-zero. pet adopts the
-// status and prints nothing, because the command has already explained itself.
+// ExitStatus reports a non-zero status that pet should adopt without printing
+// an error: a command pet ran has already explained itself, and pet doctor
+// reports through its own output.
 type ExitStatus struct {
 	Code int
 }

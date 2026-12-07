@@ -52,11 +52,13 @@ func NewGitLabClient(o GitLabOptions) (Client, error) {
 	if o.BaseURL != "" {
 		options = append(options, gitlab.WithBaseURL(o.BaseURL))
 	}
+
+	httpClient := &http.Client{Timeout: requestTimeout}
 	if o.SkipSSL {
 		// Opt-in through skip_ssl, which exists for self-signed test hosts.
-		transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // skip_ssl is an explicit opt-in for self-signed hosts
-		options = append(options, gitlab.WithHTTPClient(&http.Client{Transport: transport}))
+		httpClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // skip_ssl is an explicit opt-in for self-signed hosts
 	}
+	options = append(options, gitlab.WithHTTPClient(httpClient))
 
 	client, err := gitlab.NewClient(o.Token, options...)
 	if err != nil {

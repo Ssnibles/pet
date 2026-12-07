@@ -3,32 +3,38 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
 	"github.com/knqyf263/pet/dialog"
 	snippetpicker "github.com/knqyf263/pet/picker"
 	"github.com/knqyf263/pet/snippet"
-	"golang.org/x/term"
 )
 
 // chooser opens the picker. Tests replace it with a function that picks
 // without a terminal.
 type chooser func([]snippet.SnippetInfo, snippetpicker.Options) (snippetpicker.Result, error)
 
+// pickOptions are the parts of a command's flags that shape the picker.
+type pickOptions struct {
+	query string
+	tag   string
+	color bool
+}
+
 // picker connects the snippet store to the interactive picker.
 type picker struct {
 	options *options
 	choose  chooser
+	pick    pickOptions
 }
 
-func (o *options) picker() picker {
+func (o *options) picker(pick pickOptions) picker {
 	choose := o.choose
 	if choose == nil {
 		choose = snippetpicker.Run
 	}
-	return picker{options: o, choose: choose}
+	return picker{options: o, choose: choose, pick: pick}
 }
 
 // formHints label the two ways out of the parameter form.
@@ -49,26 +55,32 @@ var (
 	editHints = formHints{enter: "edit", insert: "edit"}
 )
 
-// isTerminal reports whether w is a terminal rather than a pipe or a file.
-func isTerminal(w io.Writer) bool {
-	file, ok := w.(*os.File)
-	return ok && term.IsTerminal(int(file.Fd()))
-}
-
 // selection is the outcome of the picker: the commands to act on, and whether
 // the user asked for them as text rather than for them to be run.
 type selection struct {
 	commands []string
-	insert   bool
+	// descriptions identify the chosen snippets, for the usage counts.
+	descriptions []string
+	insert       bool
 }
 
 // commands returns the picked commands. When a single snippet was picked and
 // raw is false, the parameter form is shown first.
 func (p picker) commands(raw bool, hints formHints) (selection, error) {
-	result, err := p.selected(true, hints)
+	// The list is kept so an edit can open the snippet's own block.
+	list, err := p.load(true)
 	if err != nil {
 		return selection{}, err
 	}
+
+	result, err := p.chooseFrom(list, hints)
+	if err != nil {
+		return selection{}, err
+	}
+	if result.Edit {
+		return selection{}, p.options.editSnippets(list, result.Snippets)
+	}
+
 	picked := result.Snippets
 	if len(picked) == 0 {
 		return selection{}, nil
@@ -85,15 +97,21 @@ func (p picker) commands(raw bool, hints formHints) (selection, error) {
 				// The user left the form without filling it in.
 				return selection{}, nil
 			}
-			return selection{commands: []string{form.Command}, insert: form.Insert}, nil
+			return selection{
+				commands:     []string{form.Command},
+				descriptions: []string{picked[0].Description},
+				insert:       form.Insert,
+			}, nil
 		}
 	}
 
 	commands := make([]string, 0, len(picked))
+	descriptions := make([]string, 0, len(picked))
 	for _, s := range picked {
 		commands = append(commands, s.Command)
+		descriptions = append(descriptions, s.Description)
 	}
-	return selection{commands: commands, insert: result.Insert}, nil
+	return selection{commands: commands, descriptions: descriptions, insert: result.Insert}, nil
 }
 
 // file returns the snippet file of the picked snippet. Snippets from snippet
@@ -111,25 +129,38 @@ func (p picker) file(hints formHints) (string, error) {
 
 // selected loads the snippets and returns the ones the user picked.
 func (p picker) selected(includeDirs bool, hints formHints) (snippetpicker.Result, error) {
-	list, err := p.options.loadSnippets(includeDirs)
+	list, err := p.load(includeDirs)
 	if err != nil {
 		return snippetpicker.Result{}, err
 	}
-
-	if len(list.Snippets) == 0 {
-		if tags := splitTags(p.options.flags.tag); len(tags) > 0 {
-			return snippetpicker.Result{}, fmt.Errorf("no snippets tagged %s", strings.Join(tags, ", "))
-		}
-		return snippetpicker.Result{}, errors.New("no snippets yet, add one with 'pet new'")
-	}
-
-	return p.show(list, hints)
+	return p.chooseFrom(list, hints)
 }
 
-func (p picker) show(list *snippet.Snippets, hints formHints) (snippetpicker.Result, error) {
+// load returns the snippets to choose from, or an error explaining why there
+// are none.
+func (p picker) load(includeDirs bool) (*snippet.Snippets, error) {
+	tags := splitTags(p.pick.tag)
+
+	list, err := p.options.loadSnippets(includeDirs, tags)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list.Snippets) == 0 {
+		if len(tags) > 0 {
+			return nil, fmt.Errorf("no snippets tagged %s", strings.Join(tags, ", "))
+		}
+		return nil, errors.New("no snippets yet, add one with 'pet new'")
+	}
+
+	return list, nil
+}
+
+// chooseFrom opens the picker for an already loaded list.
+func (p picker) chooseFrom(list *snippet.Snippets, hints formHints) (snippetpicker.Result, error) {
 	return p.choose(list.Snippets, snippetpicker.Options{
-		Query:      p.options.flags.query,
-		Color:      p.options.flags.color || p.options.config.General.Color,
+		Query:      p.pick.query,
+		Color:      p.pick.color || p.options.config.General.Color,
 		Theme:      p.options.config.Theme,
 		EnterHint:  hints.enter,
 		InsertHint: hints.insert,
