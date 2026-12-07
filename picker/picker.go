@@ -7,20 +7,19 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 	fzfAlgo "github.com/junegunn/fzf/src/algo"
 	fzfUtil "github.com/junegunn/fzf/src/util"
 	"github.com/knqyf263/pet/dialog"
 	"github.com/knqyf263/pet/snippet"
 	"github.com/knqyf263/pet/theme"
+	"github.com/knqyf263/pet/ui"
 	"github.com/knqyf263/pet/wrap"
-	"github.com/mattn/go-runewidth"
-	"golang.org/x/term"
 )
 
 const (
@@ -36,6 +35,11 @@ const (
 	scrollThumb         = "█"
 	minCommandWidth     = 8
 	minDescriptionWidth = len("DESCRIPTION")
+
+	// The fzf matcher allocates its working memory from these slabs. The sizes
+	// are the ones fzf uses for a single screen of candidates.
+	slabSize  = 100 * 1024
+	slabCount = 2048
 )
 
 // Options controls what the picker shows and where it reads and writes.
@@ -59,6 +63,9 @@ type Result struct {
 	// Insert is set when the user asked for the commands as text rather than
 	// for them to be run.
 	Insert bool
+	// Edit is set when the user asked to edit the snippet instead of choosing
+	// it. No command was chosen in that case.
+	Edit bool
 }
 
 type item struct {
@@ -100,6 +107,7 @@ type model struct {
 	chosen []snippet.SnippetInfo
 	done   bool
 	insert bool
+	edit   bool
 	cancel bool
 }
 
@@ -107,6 +115,7 @@ type model struct {
 // returns an empty result and no error.
 func Run(list []snippet.SnippetInfo, opts Options) (Result, error) {
 	if opts.Out == nil {
+		// The picker is drawn on stderr so a shell binding can capture stdout.
 		opts.Out = os.Stderr
 	}
 	if opts.In == nil {
@@ -115,18 +124,14 @@ func Run(list []snippet.SnippetInfo, opts Options) (Result, error) {
 
 	// bubbletea cannot read keys from a pipe, so fail with a plain message
 	// instead of its internal reader error.
-	file, ok := opts.In.(*os.File)
-	if !ok || !term.IsTerminal(int(file.Fd())) {
-		return Result{}, errors.New("the snippet picker needs a terminal")
+	file, err := ui.Terminal(opts.In, "snippet picker")
+	if err != nil {
+		return Result{}, err
 	}
-
-	// The picker is drawn on stderr when stdout is captured for a shell
-	// binding. Detect colour from that stream, not from the captured one.
-	lipgloss.SetColorProfile(lipgloss.NewRenderer(opts.Out).ColorProfile())
 
 	initial := newModel(list, opts)
 	// The first frame must already fit, before bubbletea sends its size event.
-	if width, height, err := term.GetSize(int(file.Fd())); err == nil {
+	if width, height := ui.Size(file); width > 0 {
 		initial.resize(width, height)
 	}
 
@@ -143,14 +148,21 @@ func Run(list []snippet.SnippetInfo, opts Options) (Result, error) {
 	if m.cancel || !m.done {
 		return Result{}, nil
 	}
-	return Result{Snippets: m.chosen, Insert: m.insert}, nil
+	return Result{Snippets: m.chosen, Insert: m.insert, Edit: m.edit}, nil
 }
 
 func newModel(list []snippet.SnippetInfo, opts Options) *model {
+	// Colour is detected from the stream the picker is drawn on. A model built
+	// without one, as the tests do, uses the default renderer.
+	var renderer *lipgloss.Renderer
+	if opts.Out != nil {
+		renderer = lipgloss.NewRenderer(opts.Out)
+	}
+
 	m := &model{
-		slab:   fzfUtil.MakeSlab(100*1024, 2048),
+		slab:   fzfUtil.MakeSlab(slabSize, slabCount),
 		opts:   opts,
-		styles: opts.Theme.Styles(),
+		styles: opts.Theme.Styles(renderer),
 		width:  defaultWidth,
 		height: defaultHeight,
 		marked: map[int]bool{},
@@ -172,11 +184,12 @@ func newModel(list []snippet.SnippetInfo, opts Options) *model {
 			tags:        s.DisplayTags(),
 			chars:       chars,
 		}
-		m.maxDescription = max(m.maxDescription, runewidth.StringWidth(it.description))
+		m.maxDescription = max(m.maxDescription, ui.Width(it.description))
 		m.items = append(m.items, it)
 	}
 
 	m.input = textinput.New()
+	ui.EditingKeys(&m.input)
 	m.input.Prompt = "Snippets> "
 	m.input.PromptStyle = m.styles.Accent
 	m.input.SetValue(opts.Query)
@@ -206,16 +219,22 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			m.commit(false)
 			return m, tea.Quit
+		case "ctrl+e":
+			m.commitEdit()
+			return m, tea.Quit
 		case "alt+enter":
 			// Terminals send the same byte for enter and ctrl+enter, so the
 			// second action is on a key that can be told apart.
 			m.commit(true)
 			return m, tea.Quit
-		case "up", "ctrl+k", "ctrl+p":
+		case "up", "ctrl+p":
 			m.move(-1)
 			return m, nil
-		case "down", "ctrl+j", "ctrl+n":
+		case "down", "ctrl+n":
 			m.move(1)
+			return m, nil
+		case "ctrl+r":
+			m.clearQuery()
 			return m, nil
 		case "pgup":
 			m.movePage(-1)
@@ -258,7 +277,7 @@ func (m *model) View() string {
 
 	if len(m.matches) == 0 {
 		message := strings.Repeat(" ", gutterWidth) + "no matching snippets"
-		lines = append(lines, m.styles.Muted.Render(truncate(message, width)))
+		lines = append(lines, m.styles.Muted.Render(ui.Truncate(message, width)))
 	} else {
 		bar := m.scrollbar()
 		visible := min(len(m.matches)-m.offset, m.listHeight())
@@ -291,18 +310,18 @@ func (m *model) View() string {
 
 func (m *model) inputLine(width int) string {
 	count := fmt.Sprintf("%d/%d", len(m.matches), len(m.items))
-	inputWidth := max(width-ansi.StringWidth(count)-1, 1)
-	line := padCell(m.input.View(), inputWidth) +
+	inputWidth := max(width-ui.Width(count)-1, 1)
+	line := ui.Pad(m.input.View(), inputWidth) +
 		" " + m.styles.Muted.Render(count)
-	return truncate(line, width)
+	return ui.Truncate(line, width)
 }
 
 func (m *model) headerLine(width int) string {
 	// The header shares the row gutter so both columns stay aligned while the
 	// terminal is resized.
-	description := m.styles.Muted.Render(padCell("DESCRIPTION", m.descriptionWidth))
-	command := m.styles.Muted.Render(strings.TrimRight(padCell("COMMAND", m.commandWidth), " "))
-	return truncate(strings.Repeat(" ", gutterWidth)+description+columnGap+command, width)
+	description := m.styles.Muted.Render(ui.Pad("DESCRIPTION", m.descriptionWidth))
+	command := m.styles.Muted.Render(strings.TrimRight(ui.Pad("COMMAND", m.commandWidth), " "))
+	return ui.Truncate(strings.Repeat(" ", gutterWidth)+description+columnGap+command, width)
 }
 
 func (m *model) row(pos, width int) string {
@@ -324,10 +343,10 @@ func (m *model) row(pos, width int) string {
 		description := highlight(it.description, descPositions, band, m.styles.MatchSelected)
 		command := highlight(it.command, cmdPositions, band, m.styles.MatchSelected)
 		cells := band.Render(mark+" ") +
-			padStyled(description, m.descriptionWidth, band) +
+			ui.PadStyled(description, m.descriptionWidth, band) +
 			band.Render(columnGap) +
-			padStyled(command, m.commandWidth, band)
-		return truncate(m.styles.Accent.Render(cursorBar)+cells, width)
+			ui.PadStyled(command, m.commandWidth, band)
+		return ui.Truncate(m.styles.Accent.Render(cursorBar)+cells, width)
 	}
 
 	description, command := it.description, it.command
@@ -340,8 +359,8 @@ func (m *model) row(pos, width int) string {
 	if marked {
 		gutter = " " + m.styles.Muted.Render(markDot) + " "
 	}
-	return truncate(gutter+padCell(description, m.descriptionWidth)+columnGap+
-		padCell(command, m.commandWidth), width)
+	return ui.Truncate(gutter+ui.Pad(description, m.descriptionWidth)+columnGap+
+		ui.Pad(command, m.commandWidth), width)
 }
 
 // matchPositions returns every plain occurrence of the query in text. When
@@ -422,25 +441,40 @@ func (m *model) previewLines(height, width int) []string {
 	if it.tags != "" && height > 1 {
 		commandHeight--
 		// Spread the tags out so they read as separate labels.
-		tags = truncate(strings.ReplaceAll(it.tags, " ", "  "), width)
+		tags = ui.Truncate(strings.ReplaceAll(it.tags, " ", "  "), width)
 		if m.opts.Color {
 			tags = m.styles.Tag.Render(tags)
 		}
 	}
 
-	lines := strings.Split(wrap.Text(it.snippet.Command, width), "\n")
+	lines := m.previewBlock(it.snippet.Command, commandHeight, width, m.highlightParams)
 
-	// Keep the last visible line on one row and mark that it was cut.
-	if len(lines) > commandHeight {
-		last := runewidth.Truncate(lines[commandHeight-1], max(width-3, 1), "")
-		lines = append(lines[:commandHeight-1], last+"...")
+	// The saved output fills whatever the command left, so it stays visible
+	// without pushing the command out of the preview.
+	if room := commandHeight - len(lines); it.snippet.Output != "" && room > 0 {
+		lines = append(lines, m.previewBlock(it.snippet.Output, room, width, m.muted)...)
 	}
 
-	for i := range lines {
-		lines[i] = m.highlightParams(lines[i])
-	}
 	if tags != "" {
 		lines = append(lines, tags)
+	}
+	return lines
+}
+
+// muted styles secondary preview text such as the saved output.
+func (m *model) muted(text string) string {
+	return m.styles.Muted.Render(text)
+}
+
+// previewBlock wraps text to the preview, cuts it to height and styles each
+// line. The cut line is marked with an ellipsis.
+func (m *model) previewBlock(text string, height, width int, style func(string) string) []string {
+	lines := strings.Split(wrap.Text(text, width), "\n")
+	if len(lines) > height {
+		lines = append(lines[:height-1], ui.Truncate(lines[height-1], width))
+	}
+	for i := range lines {
+		lines[i] = style(lines[i])
 	}
 	return lines
 }
@@ -452,39 +486,29 @@ func (m *model) highlightParams(line string) string {
 }
 
 func (m *model) statusLine(width int) string {
-	selected := ""
+	var hints ui.Hints
 	if len(m.marked) > 0 {
-		selected = m.styles.Text.Render(fmt.Sprintf("%d", len(m.marked))) + m.styles.Dim.Render(" selected")
+		hints = append(hints, ui.Hint{
+			Key:      fmt.Sprintf("%d", len(m.marked)),
+			Action:   "selected",
+			Optional: true,
+		})
 	}
 
 	enter := cmp.Or(m.opts.EnterHint, "select")
 	insert := cmp.Or(m.opts.InsertHint, "print")
 
-	hints := []string{m.hint("enter", enter)}
+	hints = append(hints, ui.Hint{Key: "enter", Action: enter})
 	if insert != enter {
-		hints = append(hints, m.hint("alt+enter", insert))
+		hints = append(hints, ui.Hint{Key: "alt+enter", Action: insert, Optional: true})
 	}
-	hints = append(hints, m.hint("tab", "mark"), m.hint("esc", "cancel"))
+	hints = append(hints,
+		ui.Hint{Key: "tab", Action: "mark", Optional: true},
+		ui.Hint{Key: "ctrl+e", Action: "edit", Optional: true},
+		ui.Hint{Key: "esc", Action: "cancel"},
+	)
 
-	line := func() string {
-		parts := hints
-		if selected != "" {
-			parts = append([]string{selected}, hints...)
-		}
-		return strings.Join(parts, "   ")
-	}
-
-	// Drop the rarer keys before cutting a hint in half on a narrow terminal.
-	for len(hints) > 2 && ansi.StringWidth(line()) > width {
-		hints = slices.Delete(hints, len(hints)-2, len(hints)-1)
-	}
-	return truncate(line(), width)
-}
-
-// hint prints a key and its action, so the legend scans as a key list rather
-// than a sentence.
-func (m *model) hint(key, action string) string {
-	return m.styles.Text.Render(key) + " " + m.styles.Dim.Render(action)
+	return hints.Fit(m.styles, width)
 }
 
 func (m *model) refilter() {
@@ -626,6 +650,17 @@ func (m *model) commit(insert bool) {
 	m.chosen = []snippet.SnippetInfo{m.items[m.matches[m.cursor].index].snippet}
 }
 
+// commitEdit asks the caller to open the highlighted snippet in the editor.
+// Marked snippets are ignored: editing one at a time is clearer.
+func (m *model) commitEdit() {
+	if len(m.matches) == 0 {
+		return
+	}
+	m.done = true
+	m.edit = true
+	m.chosen = []snippet.SnippetInfo{m.items[m.matches[m.cursor].index].snippet}
+}
+
 func (m *model) resize(width, height int) {
 	if width > 0 {
 		m.width = width
@@ -634,8 +669,10 @@ func (m *model) resize(width, height int) {
 		m.height = height
 	}
 
-	countWidth := len(fmt.Sprintf("%d/%d", len(m.items), len(m.items)))
-	promptWidth := runewidth.StringWidth(m.input.Prompt)
+	// The match count is written as "matches/total", with two counts of equal
+	// width.
+	countWidth := 2*len(strconv.Itoa(len(m.items))) + 1
+	promptWidth := ui.Width(m.input.Prompt)
 	m.input.Width = max(m.width-promptWidth-countWidth-2, 1)
 	m.layout()
 	m.scroll()
@@ -713,23 +750,11 @@ func divider(width int) string {
 	return strings.Repeat("─", max(width, 1))
 }
 
-func padCell(text string, width int) string {
-	return padStyled(text, width, lipgloss.NewStyle())
-}
-
-// padStyled truncates text to width and fills the rest with style, so the
-// cursor row's band stays unbroken.
-func padStyled(text string, width int, style lipgloss.Style) string {
-	if width <= 0 {
-		return ""
-	}
-	text = truncate(text, width)
-	if padding := width - ansi.StringWidth(text); padding > 0 {
-		return text + style.Render(strings.Repeat(" ", padding))
-	}
-	return text
-}
-
-func truncate(text string, width int) string {
-	return ansi.Truncate(text, max(width, 1), "...")
+// clearQuery empties the search line and shows every snippet again.
+func (m *model) clearQuery() {
+	m.input.SetValue("")
+	m.input.CursorEnd()
+	m.cursor = 0
+	m.offset = 0
+	m.refilter()
 }

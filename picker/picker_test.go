@@ -688,3 +688,74 @@ func TestViewFitsWithAScrollbar(t *testing.T) {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 40, "line %d is too wide", i)
 	}
 }
+
+func TestPreviewShowsTheSavedOutput(t *testing.T) {
+	list := []snippet.SnippetInfo{{
+		Description: "show repo",
+		Command:     "git status --short",
+		Output:      "M internal/picker/picker.go",
+	}}
+	m := newModel(list, Options{})
+	m.resize(80, 24)
+
+	lines := m.previewLines(m.previewHeight(), 80)
+	assert.Contains(t, ansi.Strip(strings.Join(lines, "\n")), "M internal/picker/picker.go")
+}
+
+func TestPreviewKeepsTheOutputOutWhenTheCommandFillsIt(t *testing.T) {
+	list := []snippet.SnippetInfo{{
+		Description: "long",
+		Command:     "echo one\necho two\necho three\necho four\necho five\necho six",
+		Output:      "hidden",
+	}}
+	m := newModel(list, Options{})
+	m.resize(80, 24)
+
+	lines := m.previewLines(2, 80)
+	assert.NotContains(t, ansi.Strip(strings.Join(lines, "\n")), "hidden")
+}
+
+func TestCtrlEEditsTheHoveredSnippet(t *testing.T) {
+	m := testModel(t, Options{})
+	m.move(1)
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+	assert.NotNil(t, cmd)
+	assert.True(t, m.done)
+	assert.True(t, m.edit)
+	assert.Equal(t, []string{"ls -la"}, chosen(m))
+}
+
+func TestCtrlJAndCtrlKMoveTheQueryCaret(t *testing.T) {
+	m := newModel(testSnippets(), Options{})
+	m.resize(80, 24)
+	setQuery(m, "git")
+	m.input.CursorEnd()
+	require.Equal(t, 3, m.input.Position())
+
+	before := m.cursor
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
+	assert.Equal(t, 2, m.input.Position(), "ctrl+j moves the caret left")
+	assert.Equal(t, before, m.cursor, "the list cursor stays put")
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	assert.Equal(t, 3, m.input.Position(), "ctrl+k moves the caret right")
+}
+
+func TestCtrlNStillMovesTheList(t *testing.T) {
+	m := testModel(t, Options{})
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlN})
+	assert.Equal(t, 1, m.cursor)
+}
+
+func TestCtrlRClearsTheQuery(t *testing.T) {
+	m := testModel(t, Options{})
+	setQuery(m, "git")
+	require.Less(t, len(m.matches), 3, "the query filters the list")
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	assert.Empty(t, m.input.Value())
+	assert.Len(t, m.matches, 3)
+	assert.Equal(t, 0, m.cursor)
+}

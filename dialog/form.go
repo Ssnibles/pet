@@ -11,11 +11,9 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/knqyf263/pet/theme"
+	"github.com/knqyf263/pet/ui"
 	"github.com/knqyf263/pet/wrap"
-	"github.com/mattn/go-runewidth"
-	"golang.org/x/term"
 )
 
 // ErrCanceled is returned when the user leaves the form without filling it in.
@@ -27,8 +25,8 @@ const (
 	focusMarker   = "▌"
 )
 
-// Content is what the form shows above the parameters: the description, the
-// command, which is previewed with the current values filled in, and the words
+// Content is what the form shows above the fields: a title, an optional
+// command that is previewed with the current values filled in, and the words
 // used for its two commit keys.
 type Content struct {
 	Description string
@@ -48,16 +46,28 @@ type Result struct {
 	Insert bool
 }
 
-// field is one parameter row. A field with options is cycled with the arrow
-// keys and remains editable.
-type field struct {
-	name    string
-	options []string
-	option  int
-	input   textinput.Model
+// Field is one labelled input in a form. It is a Parameter without the command
+// placeholder meaning, for forms that ask for their own values, such as pet
+// new.
+type Field struct {
+	Label string
+	Value string
+	// Required keeps the form open while the value is empty, moving the focus
+	// to the field instead of committing.
+	Required bool
 }
 
-// form is the bubbletea model for filling in snippet parameters.
+// field is one row of the form. A field with options is cycled with the arrow
+// keys and remains editable.
+type field struct {
+	name     string
+	options  []string
+	option   int
+	required bool
+	input    textinput.Model
+}
+
+// form is the bubbletea model for the floating window.
 type form struct {
 	content     Content
 	styles      theme.Styles
@@ -70,44 +80,57 @@ type form struct {
 	done        bool
 	insert      bool
 	cancel      bool
+	// validate refuses a commit with a message that the panel shows. It is
+	// optional.
+	validate func([]string) error
+	err      string
 }
 
-func newForm(content Content, params []Parameter, width int) *form {
+// newForm builds the form. Colour for the styles comes from renderer, so it
+// is detected from the stream the form is drawn on; a nil renderer uses the
+// default one, as the tests do.
+func newForm(content Content, fields []Field, width int, renderer *lipgloss.Renderer) *form {
 	if width <= 0 {
 		width = defaultWidth
 	}
 
-	f := &form{
+	m := &form{
 		content: content,
-		styles:  content.Theme.Styles(),
+		styles:  content.Theme.Styles(renderer),
 		width:   width,
 		height:  defaultHeight,
 	}
-	for _, p := range params {
-		f.labels = max(f.labels, runewidth.StringWidth(p.Name))
+	for _, spec := range fields {
+		m.labels = max(m.labels, ui.Width(spec.Label))
 	}
 
-	for _, p := range params {
-		options := Options(p.Value)
-		value := p.Value
+	for _, spec := range fields {
+		options := Options(spec.Value)
+		value := spec.Value
 		if len(options) > 0 {
 			value = options[0]
 		}
 
 		input := textinput.New()
 		input.Prompt = ""
+		ui.EditingKeys(&input)
 		input.SetValue(value)
 		input.CursorEnd()
 
-		f.fields = append(f.fields, field{name: p.Name, options: options, input: input})
+		m.fields = append(m.fields, field{
+			name:     spec.Label,
+			options:  options,
+			required: spec.Required,
+			input:    input,
+		})
 	}
 
-	f.resize(width)
-	if len(f.fields) > 0 {
-		f.fields[0].input.Focus()
+	m.resize(width)
+	if len(m.fields) > 0 {
+		m.fields[0].input.Focus()
 	}
-	f.focusStyles()
-	return f
+	m.focusStyles()
+	return m
 }
 
 func (m *form) Init() tea.Cmd {
@@ -132,19 +155,28 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cancel = true
 			return m, tea.Quit
 		case "enter":
+			if !m.ready() || !m.valid() {
+				return m, nil
+			}
 			m.done = true
 			return m, tea.Quit
 		case "alt+enter":
+			if !m.ready() || !m.valid() {
+				return m, nil
+			}
 			// Terminals send the same byte for enter and ctrl+enter, so the
 			// second action is on a key that can be told apart.
 			m.done = true
 			m.insert = true
 			return m, tea.Quit
-		case "tab", "down", "ctrl+j":
+		case "tab", "down":
 			m.move(1)
 			return m, nil
-		case "shift+tab", "up", "ctrl+k":
+		case "shift+tab", "up":
 			m.move(-1)
+			return m, nil
+		case "ctrl+r":
+			m.clearFields()
 			return m, nil
 		case "left", "right":
 			// Cycling takes the arrow keys only where there is something to
@@ -164,6 +196,12 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// A key that reaches a field means the user is changing it, so the last
+	// complaint no longer applies. Blink messages must not clear it.
+	if _, isKey := msg.(tea.KeyMsg); isKey {
+		m.err = ""
+	}
+
 	var cmd tea.Cmd
 	m.fields[m.focus].input, cmd = m.fields[m.focus].input.Update(msg)
 	return m, cmd
@@ -180,7 +218,7 @@ func (m *form) View() string {
 func (m *form) body() []string {
 	var lines []string
 
-	if description := runewidth.Truncate(m.content.Description, m.contentWidth(), "..."); description != "" {
+	if description := ui.Truncate(m.content.Description, m.contentWidth()); description != "" {
 		lines = append(lines, m.styles.Description.Render(description))
 	}
 	lines = append(lines, m.previewLines()...)
@@ -192,6 +230,11 @@ func (m *form) body() []string {
 		lines = append(lines, m.fieldLine(i))
 	}
 
+	if m.err != "" {
+		// The accent marks what needs attention, as it does in the picker.
+		lines = append(lines, m.styles.Accent.Render(ui.Truncate(m.err, m.contentWidth())))
+	}
+
 	help := m.helpLine()
 	return append(lines, "", help)
 }
@@ -200,6 +243,12 @@ func (m *form) body() []string {
 // name of any parameter that is still empty. It wraps, and stops before the
 // panel would grow past the terminal.
 func (m *form) previewLines() []string {
+	// A form without a command to preview, such as pet new, starts at the
+	// fields.
+	if m.content.Command == "" {
+		return nil
+	}
+
 	width := m.contentWidth()
 	preview := fill(m.content.Command, m.collect(), func(name string) string {
 		return m.styles.Accent.Render("<" + name + ">")
@@ -211,8 +260,8 @@ func (m *form) previewLines() []string {
 		return wrapped
 	}
 
-	// Truncating has to go through lipgloss to keep the styling intact.
-	last := lipgloss.NewStyle().MaxWidth(max(width-3, 1)).Render(wrapped[limit-1])
+	// Truncating the last visible line has to keep the styling intact.
+	last := ui.Cut(wrapped[limit-1], max(width-3, 1))
 	return append(wrapped[:limit-1], last+"...")
 }
 
@@ -230,7 +279,7 @@ func (m *form) commandText(s string) string {
 // row is a band with an accent bar, like the picker's cursor row.
 func (m *form) fieldLine(i int) string {
 	f := &m.fields[i]
-	label := padRight(f.name, m.labels)
+	label := ui.Pad(f.name, m.labels)
 	counter := m.counter(i)
 
 	if i == m.focus {
@@ -241,12 +290,12 @@ func (m *form) fieldLine(i int) string {
 
 		cells := m.styles.Selection.Render(" " + label + "  ")
 		cells += value
-		padding := max(m.contentWidth()-1-ansi.StringWidth(cells), 0)
+		padding := max(m.contentWidth()-1-ui.Width(cells), 0)
 		cells += m.styles.Selection.Render(strings.Repeat(" ", padding))
 		return m.styles.Accent.Render(focusMarker) + cells
 	}
 
-	value := runewidth.Truncate(f.input.Value(), m.fieldsWidth, "...")
+	value := ui.Truncate(f.input.Value(), m.fieldsWidth)
 	line := "  " + m.styles.Description.Render(label) + "  " + m.styles.Command.Render(value)
 	if counter != "" {
 		line += m.styles.Dim.Render("  " + counter)
@@ -261,25 +310,20 @@ func (m *form) helpLine() string {
 	enter := cmp.Or(m.content.EnterHint, "run")
 	insert := cmp.Or(m.content.InsertHint, "insert")
 
-	for _, optional := range []bool{true, false} {
-		keys := []string{m.hint("enter", enter)}
-		if optional && insert != enter {
-			keys = append(keys, m.hint("alt+enter", insert))
-		}
-		keys = append(keys, m.hint("esc", "cancel"))
-		if optional && m.hasOptions() {
-			keys = append([]string{m.hint("left/right", "change")}, keys...)
-		}
-
-		line := strings.Join(keys, "   ")
-		if ansi.StringWidth(line) <= m.contentWidth() {
-			return line
-		}
+	var hints ui.Hints
+	if m.hasOptions() {
+		hints = append(hints, ui.Hint{Key: "left/right", Action: "change", Optional: true})
 	}
+	hints = append(hints, ui.Hint{Key: "enter", Action: enter})
+	if insert != enter {
+		hints = append(hints, ui.Hint{Key: "alt+enter", Action: insert, Optional: true})
+	}
+	hints = append(hints,
+		ui.Hint{Key: "ctrl+r", Action: "clear", Optional: true},
+		ui.Hint{Key: "esc", Action: "cancel"},
+	)
 
-	// Even the two ways out do not fit, so cut the line instead.
-	keys := []string{m.hint("enter", enter), m.hint("esc", "cancel")}
-	return ansi.Truncate(strings.Join(keys, "   "), m.contentWidth(), "")
+	return hints.Fit(m.styles, m.contentWidth())
 }
 
 func (m *form) hasOptions() bool {
@@ -289,18 +333,6 @@ func (m *form) hasOptions() bool {
 		}
 	}
 	return false
-}
-
-// hint prints a key and its action, matching the picker's status line.
-func (m *form) hint(key, action string) string {
-	return m.styles.Text.Render(key) + " " + m.styles.Dim.Render(action)
-}
-
-func padRight(s string, width int) string {
-	if w := ansi.StringWidth(s); w < width {
-		return s + strings.Repeat(" ", width-w)
-	}
-	return s
 }
 
 // resize keeps the values inside the terminal. The label column takes the rest.
@@ -313,13 +345,28 @@ func (m *form) resize(width int) {
 	m.updateWidths()
 }
 
+// ready reports whether every required field has a value. When one does not,
+// it takes the focus so the user can see what is missing.
+func (m *form) ready() bool {
+	for i := range m.fields {
+		if m.fields[i].required && strings.TrimSpace(m.fields[i].input.Value()) == "" {
+			m.focusOn(i)
+			return false
+		}
+	}
+	return true
+}
+
 func (m *form) move(delta int) {
 	if len(m.fields) == 0 {
 		return
 	}
-	m.fields[m.focus].input.Blur()
+	m.focusOn((m.focus + delta + len(m.fields)) % len(m.fields))
+}
 
-	m.focus = (m.focus + delta + len(m.fields)) % len(m.fields)
+func (m *form) focusOn(i int) {
+	m.fields[m.focus].input.Blur()
+	m.focus = i
 	m.fields[m.focus].input.Focus()
 	m.focusStyles()
 }
@@ -364,7 +411,44 @@ func (m *form) collect() []Parameter {
 // Run opens the parameter form and returns the filled command together with
 // what the user asked for. It returns ErrCanceled when the user quits.
 func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Result, error) {
+	m, err := runForm(content, fieldsOf(params), nil, in, out)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return Result{Command: Fill(content.Command, m.collect()), Insert: m.insert}, nil
+}
+
+// fieldsOf turns parameters into form fields.
+func fieldsOf(params []Parameter) []Field {
+	fields := make([]Field, len(params))
+	for i, p := range params {
+		fields[i] = Field{Label: p.Name, Value: p.Value}
+	}
+	return fields
+}
+
+// RunFields opens the same floating window for fields that are not command
+// parameters, such as the ones pet new asks for, and returns their values in
+// order. validate may refuse a commit; its message is shown in the window.
+// It returns ErrCanceled when the user quits.
+func RunFields(content Content, fields []Field, validate func([]string) error, in io.Reader, out io.Writer) ([]string, error) {
+	m, err := runForm(content, fields, validate, in, out)
+	if err != nil {
+		return nil, err
+	}
+
+	values := make([]string, 0, len(fields))
+	for _, p := range m.collect() {
+		values = append(values, p.Value)
+	}
+	return values, nil
+}
+
+// runForm opens the window and returns the model the user left it in.
+func runForm(content Content, fields []Field, validate func([]string) error, in io.Reader, out io.Writer) (*form, error) {
 	if out == nil {
+		// The form is drawn on stderr so a shell binding can capture stdout.
 		out = os.Stderr
 	}
 	if in == nil {
@@ -373,42 +457,38 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 
 	// bubbletea cannot read keys from a pipe, so fail with a plain message
 	// instead of its internal reader error.
-	if file, ok := in.(*os.File); ok && !term.IsTerminal(int(file.Fd())) {
-		return Result{}, errors.New("the parameter form needs a terminal")
+	file, err := ui.Terminal(in, "form")
+	if err != nil {
+		return nil, err
 	}
 
-	// The form is drawn on out, which is stderr when stdout is captured for a
-	// shell binding. Detect colour from that stream, not from the captured one.
-	lipgloss.SetColorProfile(lipgloss.NewRenderer(out).ColorProfile())
-
-	initial := newForm(content, params, 0)
+	initial := newForm(content, fields, 0, lipgloss.NewRenderer(out))
+	initial.validate = validate
 	// Size the first frame before bubbletea sends its own size event, so the
 	// panel does not jump when the form opens.
-	if file, ok := in.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		if width, height, err := term.GetSize(int(file.Fd())); err == nil {
-			initial.resize(width)
-			if height > 0 {
-				initial.height = height
-			}
+	if width, height := ui.Size(file); width > 0 {
+		initial.resize(width)
+		if height > 0 {
+			initial.height = height
 		}
 	}
 
 	final, err := tea.NewProgram(initial,
 		tea.WithAltScreen(), tea.WithInput(in), tea.WithOutput(out)).Run()
 	if err != nil {
-		return Result{}, fmt.Errorf("run parameter form: %w", err)
+		return nil, fmt.Errorf("run form: %w", err)
 	}
 
 	m, ok := final.(*form)
 	if !ok {
-		return Result{}, errors.New("unexpected form state")
+		return nil, errors.New("unexpected form state")
 	}
 
 	if m.cancel {
-		return Result{}, ErrCanceled
+		return nil, ErrCanceled
 	}
 
-	return Result{Command: Fill(content.Command, m.collect()), Insert: m.insert}, nil
+	return m, nil
 }
 
 // updateWidths sizes the value area to the panel content. One cell is left
@@ -443,6 +523,9 @@ func (m *form) previewHeight() int {
 	if m.content.Description != "" {
 		fixed++
 	}
+	if m.err != "" {
+		fixed++
+	}
 	return max(m.height-fixed, 1)
 }
 
@@ -453,4 +536,38 @@ func (m *form) counter(i int) string {
 		return ""
 	}
 	return fmt.Sprintf("(%d/%d)", f.option+1, len(f.options))
+}
+
+// valid reports whether the values pass the optional validator. Its message
+// stays in the model so the panel can show it.
+func (m *form) valid() bool {
+	if m.validate == nil {
+		return true
+	}
+
+	values := make([]string, 0, len(m.fields))
+	for _, p := range m.collect() {
+		values = append(values, p.Value)
+	}
+
+	if err := m.validate(values); err != nil {
+		m.err = err.Error()
+		return false
+	}
+	m.err = ""
+	return true
+}
+
+// clearFields empties every field and puts the focus back on the first, so the
+// form can be started again without closing it.
+func (m *form) clearFields() {
+	for i := range m.fields {
+		m.fields[i].input.SetValue("")
+		m.fields[i].option = 0
+	}
+	m.err = ""
+
+	if len(m.fields) > 0 {
+		m.focusOn(0)
+	}
 }

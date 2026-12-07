@@ -10,6 +10,10 @@ import (
 // Theme is the colour palette from the [Theme] config section. A value is a
 // 256-colour index ("212") or a hex colour ("#ff79c6"). An empty value keeps
 // the default, so an old config without the section still looks right.
+//
+// A new colour needs a field here, a value in Default and a style in Styles.
+// The three lists are kept explicit because a table of field pointers would be
+// harder to read than the fields themselves.
 type Theme struct {
 	// Accent marks the prompt, the cursor bar, the parameters and query matches.
 	Accent string
@@ -60,24 +64,33 @@ type Styles struct {
 	Panel lipgloss.Style
 }
 
-// Styles builds the styles and fills in any colour the config left out.
-func (t Theme) Styles() Styles {
+// Styles builds the styles through r, so colour is detected from the stream
+// the screen is drawn on rather than from the process default. A nil renderer
+// uses the default one, which is what tests that render to strings want.
+func (t Theme) Styles(r *lipgloss.Renderer) Styles {
+	if r == nil {
+		r = lipgloss.DefaultRenderer()
+	}
 	t = t.withDefaults()
 
+	colour := func(value string) lipgloss.Style {
+		return r.NewStyle().Foreground(lipgloss.Color(value))
+	}
+
 	return Styles{
-		Accent:      lipgloss.NewStyle().Foreground(lipgloss.Color(t.Accent)).Bold(true),
-		Text:        lipgloss.NewStyle().Foreground(lipgloss.Color(t.Text)),
-		Description: lipgloss.NewStyle().Foreground(lipgloss.Color(t.Description)),
-		Command:     lipgloss.NewStyle().Foreground(lipgloss.Color(t.Command)),
-		Tag:         lipgloss.NewStyle().Foreground(lipgloss.Color(t.Tag)),
-		Muted:       lipgloss.NewStyle().Foreground(lipgloss.Color(t.Muted)),
-		Dim:         lipgloss.NewStyle().Foreground(lipgloss.Color(t.Dim)),
-		Selection:   lipgloss.NewStyle().Background(lipgloss.Color(t.Selection)).Foreground(lipgloss.Color(t.Text)),
-		MatchSelected: lipgloss.NewStyle().
+		Accent:      colour(t.Accent).Bold(true),
+		Text:        colour(t.Text),
+		Description: colour(t.Description),
+		Command:     colour(t.Command),
+		Tag:         colour(t.Tag),
+		Muted:       colour(t.Muted),
+		Dim:         colour(t.Dim),
+		Selection:   r.NewStyle().Background(lipgloss.Color(t.Selection)).Foreground(lipgloss.Color(t.Text)),
+		MatchSelected: r.NewStyle().
 			Foreground(lipgloss.Color(t.Accent)).
 			Background(lipgloss.Color(t.Selection)).
 			Bold(true),
-		Panel: lipgloss.NewStyle().
+		Panel: r.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.Color(t.Dim)).
 			Padding(1, 2),

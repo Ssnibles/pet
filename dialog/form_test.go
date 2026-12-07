@@ -1,6 +1,7 @@
 package dialog
 
 import (
+	"errors"
 	"io"
 	"os"
 	"regexp"
@@ -11,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
+	"github.com/knqyf263/pet/ui"
 	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,6 +48,10 @@ func key(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyCtrlJ}
 	case "ctrl+k":
 		return tea.KeyMsg{Type: tea.KeyCtrlK}
+	case "ctrl+h":
+		return tea.KeyMsg{Type: tea.KeyCtrlH}
+	case "ctrl+r":
+		return tea.KeyMsg{Type: tea.KeyCtrlR}
 	case "esc":
 		return tea.KeyMsg{Type: tea.KeyEsc}
 	case "up":
@@ -71,10 +76,10 @@ func press(m *form, keys ...string) *form {
 }
 
 func TestFormPrefillsDefaults(t *testing.T) {
-	m := newForm(Content{Command: "git log <branch=main> <author>"}, []Parameter{
-		{"branch", "main"},
-		{"author", ""},
-	}, 0)
+	m := newForm(Content{Command: "git log <branch=main> <author>"}, []Field{
+		{Label: "branch", Value: "main"},
+		{Label: "author"},
+	}, 0, nil)
 
 	require.Len(t, m.fields, 2)
 	assert.Equal(t, "main", m.fields[0].input.Value())
@@ -156,22 +161,28 @@ func TestFormEnterSubmits(t *testing.T) {
 	assert.Equal(t, []Parameter{{"a", "x"}, {"b", "y"}}, m.collect())
 }
 
-func TestFormMoveFocusWithControlKeys(t *testing.T) {
+func TestFormMoveFocusWithTabAndArrows(t *testing.T) {
 	m := testForm("echo <a> <b> <c>", 0)
 
-	m = press(m, "ctrl+j")
+	m = press(m, "down")
 	assert.Equal(t, 1, m.focus)
 
-	m = press(m, "ctrl+j")
+	m = press(m, "down")
 	assert.Equal(t, 2, m.focus)
 
-	m = press(m, "ctrl+j")
-	assert.Equal(t, 0, m.focus, "ctrl+j wraps around")
+	m = press(m, "down")
+	assert.Equal(t, 0, m.focus, "down wraps around")
 
-	m = press(m, "ctrl+k")
-	assert.Equal(t, 2, m.focus, "ctrl+k wraps backwards")
+	m = press(m, "up")
+	assert.Equal(t, 2, m.focus, "up wraps backwards")
 
-	m = press(m, "ctrl+k")
+	m = press(m, "up")
+	assert.Equal(t, 1, m.focus)
+
+	m = press(m, "tab")
+	assert.Equal(t, 2, m.focus)
+
+	m = press(m, "shift+tab")
 	assert.Equal(t, 1, m.focus)
 }
 
@@ -208,7 +219,7 @@ func TestFormNarrowTerminalKeepsSpaceForTheValue(t *testing.T) {
 
 func TestFormView(t *testing.T) {
 	m := newForm(Content{Description: "Git: current branch", Command: "echo <branch=main> <who=|_alice_||_bob_|>"},
-		ParseParams("echo <branch=main> <who=|_alice_||_bob_|>"), 80)
+		fieldsOf(ParseParams("echo <branch=main> <who=|_alice_||_bob_|>")), 80, nil)
 
 	plain := strings.Join(bodyLines(m), "\n")
 	assert.Contains(t, plain, "Git: current branch\n", "the description comes first")
@@ -265,18 +276,18 @@ func TestFormPreviewColoursParameters(t *testing.T) {
 
 func TestFormPreviewWrapsLongCommands(t *testing.T) {
 	command := "echo <a> " + strings.Repeat("padding ", 10)
-	narrow := newForm(Content{Command: command}, []Parameter{{Name: "a", Value: "x"}}, 30)
+	narrow := newForm(Content{Command: command}, []Field{{Label: "a", Value: "x"}}, 30, nil)
 
 	plain := stripANSI(narrow.View())
 	for _, line := range strings.Split(plain, "\n") {
-		assert.LessOrEqual(t, runewidth.StringWidth(line), 30, "no line may exceed the terminal width")
+		assert.LessOrEqual(t, ui.Width(line), 30, "no line may exceed the terminal width")
 	}
 	assert.Greater(t, strings.Count(plain, "\n"), 6, "the long command takes several lines")
 }
 
 func TestFormPreviewIsCappedToTheTerminal(t *testing.T) {
 	command := "echo <a>\n" + strings.Repeat("filler\n", 30)
-	m := newForm(Content{Command: command}, ParseParams(command), 40)
+	m := newForm(Content{Command: command}, fieldsOf(ParseParams(command)), 40, nil)
 	m.height = 12
 
 	plain := stripANSI(m.View())
@@ -292,7 +303,7 @@ func TestFormRendersACentredPanel(t *testing.T) {
 	lines := strings.Split(view, "\n")
 	require.Len(t, lines, 20, "the frame fills the alternate screen")
 	for _, line := range lines {
-		assert.LessOrEqual(t, runewidth.StringWidth(line), 60)
+		assert.LessOrEqual(t, ui.Width(line), 60)
 	}
 
 	for _, corner := range []string{"╭", "╮", "╰", "╯"} {
@@ -351,7 +362,7 @@ func TestFormBlinkingCursorKeepsTheBand(t *testing.T) {
 }
 
 func TestFormPreviewKeepsNewlines(t *testing.T) {
-	m := newForm(Content{Command: "echo a\necho <b>"}, []Parameter{{Name: "b", Value: "b"}}, 40)
+	m := newForm(Content{Command: "echo a\necho <b>"}, []Field{{Label: "b", Value: "b"}}, 40, nil)
 	assert.Contains(t, strings.Join(bodyLines(m), "\n"), "echo a\necho b")
 }
 
@@ -376,7 +387,7 @@ func TestFormIgnoresMessagesWithoutFields(t *testing.T) {
 
 // testForm builds a form for command with its parameters parsed.
 func testForm(command string, width int) *form {
-	return newForm(Content{Command: command}, ParseParams(command), width)
+	return newForm(Content{Command: command}, fieldsOf(ParseParams(command)), width, nil)
 }
 
 func TestFormEnterRunsAndAltEnterInserts(t *testing.T) {
@@ -392,14 +403,14 @@ func TestFormEnterRunsAndAltEnterInserts(t *testing.T) {
 }
 
 func TestFormHelpNamesTheActions(t *testing.T) {
-	m := newForm(Content{Command: "echo <a>", EnterHint: "copy", InsertHint: "print"}, ParseParams("echo <a>"), 60)
+	m := newForm(Content{Command: "echo <a>", EnterHint: "copy", InsertHint: "print"}, fieldsOf(ParseParams("echo <a>")), 60, nil)
 	help := stripANSI(m.View())
 	assert.Contains(t, help, "enter copy")
 	assert.Contains(t, help, "alt+enter print")
 }
 
 func TestFormHelpCollapsesTheSameAction(t *testing.T) {
-	m := newForm(Content{Command: "echo <a>", EnterHint: "insert", InsertHint: "insert"}, ParseParams("echo <a>"), 60)
+	m := newForm(Content{Command: "echo <a>", EnterHint: "insert", InsertHint: "insert"}, fieldsOf(ParseParams("echo <a>")), 60, nil)
 	help := stripANSI(m.View())
 
 	assert.Contains(t, help, "enter insert")
@@ -437,4 +448,99 @@ func TestFormFocusedRowFitsThePanel(t *testing.T) {
 	for i, line := range m.body() {
 		assert.LessOrEqual(t, ansi.StringWidth(line), m.contentWidth(), "line %d is too wide", i)
 	}
+}
+
+func TestRequiredFieldsStopTheCommitAndTakeTheFocus(t *testing.T) {
+	m := newForm(Content{}, []Field{
+		{Label: "Command", Required: true},
+		{Label: "Description", Required: true},
+	}, 60, nil)
+
+	m = press(m, "ls", "enter")
+	assert.False(t, m.done, "an empty required field stops the commit")
+	assert.Equal(t, 1, m.focus, "the focus moves to the missing field")
+
+	m = press(m, "list files", "enter")
+	assert.True(t, m.done)
+}
+
+func TestOptionalFieldsMayStayEmpty(t *testing.T) {
+	m := newForm(Content{}, []Field{
+		{Label: "Command", Required: true, Value: "ls"},
+		{Label: "Tag"},
+	}, 60, nil)
+
+	m = press(m, "enter")
+	assert.True(t, m.done)
+}
+
+func TestValidatorKeepsTheWindowOpen(t *testing.T) {
+	m := newForm(Content{}, []Field{{Label: "Command", Required: true}}, 60, nil)
+	m.validate = func(values []string) error {
+		if values[0] == "taken" {
+			return errors.New("that description is taken")
+		}
+		return nil
+	}
+
+	m = press(m, "taken", "enter")
+	assert.False(t, m.done, "the validator refused the commit")
+	assert.Contains(t, strings.Join(bodyLines(m), "\n"), "that description is taken")
+
+	m = press(m, "x")
+	assert.NotContains(t, strings.Join(bodyLines(m), "\n"), "that description is taken",
+		"typing clears the message")
+
+	m = press(m, "enter")
+	assert.True(t, m.done)
+}
+
+func TestABlinkDoesNotClearTheError(t *testing.T) {
+	m := newForm(Content{}, []Field{{Label: "Command", Required: true}}, 60, nil)
+	m.validate = func([]string) error { return errors.New("taken") }
+	m = press(m, "x", "enter")
+	require.False(t, m.done)
+
+	// The cursor blinks while the window waits, and must not wipe the message.
+	next, _ := m.Update(cursor.BlinkMsg{})
+	m = next.(*form)
+	assert.Contains(t, strings.Join(bodyLines(m), "\n"), "taken")
+}
+
+func TestCtrlJAndCtrlKMoveTheCaret(t *testing.T) {
+	m := newForm(Content{}, []Field{
+		{Label: "Command", Value: "abc"},
+		{Label: "Description"},
+	}, 60, nil)
+	require.Equal(t, 3, m.fields[0].input.Position(), "the caret starts at the end")
+
+	m = press(m, "ctrl+j")
+	assert.Equal(t, 2, m.fields[0].input.Position(), "ctrl+j moves left")
+	assert.Equal(t, 0, m.focus, "the field focus stays put")
+
+	m = press(m, "ctrl+k")
+	assert.Equal(t, 3, m.fields[0].input.Position(), "ctrl+k moves right")
+	assert.Equal(t, 0, m.focus)
+}
+
+func TestCtrlBackspaceDeletesAWord(t *testing.T) {
+	m := newForm(Content{}, []Field{{Label: "Command", Value: "one two"}}, 60, nil)
+
+	// Most terminals send ctrl+backspace as ctrl+h.
+	m = press(m, "ctrl+h")
+	assert.Equal(t, "one ", m.fields[0].input.Value())
+}
+
+func TestCtrlRClearsEveryField(t *testing.T) {
+	m := newForm(Content{}, []Field{
+		{Label: "Command", Value: "echo one"},
+		{Label: "Description", Value: "one"},
+	}, 60, nil)
+	m = press(m, "tab")
+	require.Equal(t, 1, m.focus)
+
+	m = press(m, "ctrl+r")
+	assert.Empty(t, m.fields[0].input.Value())
+	assert.Empty(t, m.fields[1].input.Value())
+	assert.Equal(t, 0, m.focus, "the focus goes back to the first field")
 }
