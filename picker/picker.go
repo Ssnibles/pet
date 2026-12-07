@@ -635,33 +635,42 @@ func (m *model) commit(insert bool) {
 	m.done = true
 	m.insert = insert
 
+	m.chosen = m.chosenSnippets()
+}
+
+// chosenSnippets returns the marked snippets in list order, or the hovered one
+// when nothing is marked.
+func (m *model) chosenSnippets() []snippet.SnippetInfo {
 	if len(m.marked) > 0 {
 		indices := make([]int, 0, len(m.marked))
 		for index := range m.marked {
 			indices = append(indices, index)
 		}
 		slices.Sort(indices)
+
+		chosen := make([]snippet.SnippetInfo, 0, len(indices))
 		for _, index := range indices {
-			m.chosen = append(m.chosen, m.items[index].snippet)
+			chosen = append(chosen, m.items[index].snippet)
 		}
-		return
+		return chosen
 	}
 
 	if len(m.matches) == 0 {
-		return
+		return nil
 	}
-	m.chosen = []snippet.SnippetInfo{m.items[m.matches[m.cursor].index].snippet}
+	return []snippet.SnippetInfo{m.items[m.matches[m.cursor].index].snippet}
 }
 
-// commitEdit asks the caller to open the highlighted snippet in the editor.
-// Marked snippets are ignored: editing one at a time is clearer.
+// commitEdit asks the caller to open the chosen snippets in the editor. Marked
+// snippets are all edited, one after another.
 func (m *model) commitEdit() {
-	if len(m.matches) == 0 {
+	chosen := m.chosenSnippets()
+	if len(chosen) == 0 {
 		return
 	}
 	m.done = true
 	m.edit = true
-	m.chosen = []snippet.SnippetInfo{m.items[m.matches[m.cursor].index].snippet}
+	m.chosen = chosen
 }
 
 func (m *model) resize(width, height int) {

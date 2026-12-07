@@ -26,6 +26,8 @@ type options struct {
 	choose chooser
 	// fillForm opens the new-snippet form. It is nil in normal use.
 	fillForm fieldFiller
+	// runForm opens the parameter form. It is nil in normal use.
+	runForm dialogRunner
 
 	// Each command owns the flags it binds, so a flag added to one command
 	// cannot be seen by another.

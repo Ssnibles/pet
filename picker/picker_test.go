@@ -781,11 +781,22 @@ func TestCtrlHAndCtrlLMoveTheQueryCaret(t *testing.T) {
 	assert.Equal(t, 3, m.input.Position(), "ctrl+l moves the caret right")
 }
 
-func TestCtrlWDeletesAWordInTheQuery(t *testing.T) {
+func TestCtrlWDoesNotDeleteInTheQuery(t *testing.T) {
 	m := newModel(testSnippets(), Options{})
 	setQuery(m, "one two")
 	m.input.CursorEnd()
 
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlW})
-	assert.Equal(t, "one ", m.input.Value())
+	assert.Equal(t, "one two", m.input.Value(), "word deletion is not bound")
+}
+
+func TestCtrlEEditsEveryMarkedSnippet(t *testing.T) {
+	m := testModel(t, Options{})
+
+	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+
+	assert.True(t, m.edit)
+	assert.Equal(t, []string{"git status --short", "ls -la"}, chosen(m))
 }

@@ -3,10 +3,12 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/knqyf263/pet/dialog"
 	snippetpicker "github.com/knqyf263/pet/picker"
 	"github.com/knqyf263/pet/snippet"
 	"github.com/knqyf263/pet/theme"
@@ -202,4 +204,36 @@ func TestPickerEditsTheChosenSnippet(t *testing.T) {
 
 	_, err = os.Stat(marker)
 	require.NoError(t, err, "the editor from the environment is used")
+}
+
+func TestMultiSelectFillsEveryCommand(t *testing.T) {
+	o := testOptionsWith(t, selectAll,
+		snippet.SnippetInfo{Description: "one", Command: "echo <a=1>"},
+		snippet.SnippetInfo{Description: "two", Command: "echo <b=2>"},
+	)
+
+	var forms int
+	o.runForm = func(content dialog.Content, params []dialog.Parameter, _ io.Reader, _ io.Writer) (dialog.Result, error) {
+		forms++
+		return dialog.Result{Command: dialog.Fill(content.Command, params)}, nil
+	}
+
+	picked, err := o.picker(pickOptions{}).commands(false, runHints)
+	require.NoError(t, err)
+	assert.Equal(t, 2, forms, "one form per snippet with parameters")
+	assert.Equal(t, []string{"echo 1", "echo 2"}, picked.commands)
+}
+
+func TestMultiSelectStopsWhenAFormIsCancelled(t *testing.T) {
+	o := testOptionsWith(t, selectAll,
+		snippet.SnippetInfo{Description: "one", Command: "echo <a=1>"},
+		snippet.SnippetInfo{Description: "two", Command: "echo <b=2>"},
+	)
+	o.runForm = func(dialog.Content, []dialog.Parameter, io.Reader, io.Writer) (dialog.Result, error) {
+		return dialog.Result{}, dialog.ErrCanceled
+	}
+
+	picked, err := o.picker(pickOptions{}).commands(false, runHints)
+	require.NoError(t, err)
+	assert.Empty(t, picked.commands, "a cancelled form cancels the whole selection")
 }

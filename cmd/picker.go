@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -14,6 +15,10 @@ import (
 // chooser opens the picker. Tests replace it with a function that picks
 // without a terminal.
 type chooser func([]snippet.SnippetInfo, snippetpicker.Options) (snippetpicker.Result, error)
+
+// dialogRunner opens the parameter form. Tests replace it with a function that
+// fills the values without a terminal.
+type dialogRunner func(dialog.Content, []dialog.Parameter, io.Reader, io.Writer) (dialog.Result, error)
 
 // pickOptions are the parts of a command's flags that shape the picker.
 type pickOptions struct {
@@ -86,32 +91,36 @@ func (p picker) commands(raw bool, hints formHints) (selection, error) {
 		return selection{}, nil
 	}
 
-	// alt+enter asks for the raw command, so it skips the parameter form.
-	if len(picked) == 1 && !raw && !result.Insert {
-		if params := dialog.ParseParams(picked[0].Command); len(params) > 0 {
-			form, ok, err := p.options.fillParams(picked[0], params, hints)
-			if err != nil {
-				return selection{}, err
-			}
-			if !ok {
-				// The user left the form without filling it in.
-				return selection{}, nil
-			}
-			return selection{
-				commands:     []string{form.Command},
-				descriptions: []string{picked[0].Description},
-				insert:       form.Insert,
-			}, nil
-		}
-	}
+	// alt+enter at the picker asks for the raw commands, so it skips the form.
+	skipForms := raw || result.Insert
+	insert := result.Insert
 
 	commands := make([]string, 0, len(picked))
 	descriptions := make([]string, 0, len(picked))
 	for _, s := range picked {
-		commands = append(commands, s.Command)
+		command := s.Command
+
+		// Fill the parameters of every picked snippet, one form at a time,
+		// so a marked set runs with real values instead of placeholders.
+		if !skipForms {
+			if params := dialog.ParseParams(s.Command); len(params) > 0 {
+				form, ok, err := p.options.fillParams(s, params, hints)
+				if err != nil {
+					return selection{}, err
+				}
+				if !ok {
+					// The user left a form without filling it in.
+					return selection{}, nil
+				}
+				command = form.Command
+				insert = insert || form.Insert
+			}
+		}
+
+		commands = append(commands, command)
 		descriptions = append(descriptions, s.Description)
 	}
-	return selection{commands: commands, descriptions: descriptions, insert: result.Insert}, nil
+	return selection{commands: commands, descriptions: descriptions, insert: insert}, nil
 }
 
 // file returns the snippet file of the picked snippet. Snippets from snippet
@@ -179,7 +188,12 @@ func (o *options) fillParams(s snippet.SnippetInfo, params []dialog.Parameter, h
 		InsertHint:  hints.insert,
 		Theme:       o.config.Theme,
 	}
-	result, err := dialog.Run(content, params, os.Stdin, os.Stderr)
+	run := dialog.Run
+	if o.runForm != nil {
+		run = o.runForm
+	}
+
+	result, err := run(content, params, os.Stdin, os.Stderr)
 	if errors.Is(err, dialog.ErrCanceled) {
 		return dialog.Result{}, false, nil
 	}

@@ -533,11 +533,11 @@ func TestCtrlHAndCtrlLMoveTheCaret(t *testing.T) {
 	assert.Equal(t, 0, m.focus)
 }
 
-func TestCtrlWDeletesAWord(t *testing.T) {
+func TestCtrlWDoesNotDeleteAWord(t *testing.T) {
 	m := newForm(Content{}, []Field{{Label: "Command", Value: "one two"}}, 60, nil)
 
 	m = press(m, "ctrl+w")
-	assert.Equal(t, "one ", m.fields[0].input.Value())
+	assert.Equal(t, "one two", m.fields[0].input.Value(), "word deletion is not bound")
 }
 
 func TestCtrlRClearsEveryField(t *testing.T) {
