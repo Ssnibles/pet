@@ -36,13 +36,14 @@ builds:
   ldflags: -s -w -X github.com/knqyf263/pet/cmd.version={{.Version}}
 archives:
   -
-    format: tar.gz
+    formats: [tar.gz]
     name_template: '{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{
       .Arm }}{{ end }}'
     files:
     - LICENSE*
     - README*
     - CHANGELOG*
+    - misc/example-config.toml
     - misc/completions/zsh/_pet
 nfpms:
   -

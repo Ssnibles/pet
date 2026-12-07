@@ -6,6 +6,7 @@
 	lint \
 	fmt \
 	test \
+	test-race \
 	check \
 	vuln \
 	completions \
@@ -13,7 +14,8 @@
 	demo \
 	demo-list
 
-GOFILES := $(shell git ls-files '*.go')
+# Untracked files are included so make fmt covers work in progress.
+GOFILES := $(shell git ls-files --cached --others --exclude-standard '*.go')
 
 dep:
 	go mod download
@@ -26,6 +28,10 @@ install: main.go
 
 test:
 	go test ./...
+
+# test-race needs cgo, which the plain test target does not.
+test-race:
+	go test -race ./...
 
 vet:
 	go vet ./...
