@@ -14,5 +14,7 @@ func ConfigureInput(input *textinput.Model) {
 	input.KeyMap.CharacterForward.SetKeys("right", "ctrl+f", "ctrl+l")
 	input.KeyMap.DeleteWordBackward.SetKeys()
 	input.KeyMap.DeleteCharacterBackward.SetKeys("backspace")
+	// ctrl+k belongs to the screen (next or previous row), so it cannot also
+	// delete to the end of the line.
 	input.KeyMap.DeleteAfterCursor.SetKeys()
 }

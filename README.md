@@ -389,9 +389,9 @@ The snippets are managed in the TOML file, so it's easy to edit.
 
 <img src="doc/pet04.gif" width="700">
 
-In the picker, `ctrl+e` opens the highlighted snippet in the editor at its own
-block and leaves the picker, which is quicker than choosing the file yourself
-when `snippetdirs` is in use.
+In the picker, `ctrl+e` opens the chosen snippets in the editor at their own
+blocks and leaves the picker, one after another when several are marked. That is
+quicker than choosing the file yourself when `snippetdirs` is in use.
 
 ## Delete snippets
 `pet rm` opens the picker and deletes what you choose. Mark several with `tab`.
@@ -710,8 +710,8 @@ the list is longer than the screen.
 | `tab` | mark the hovered snippet and move down |
 | `shift+tab` | mark the hovered snippet and move up |
 | `enter` | choose the hovered snippet, or every marked one |
-| `alt+enter` | choose the raw command and skip the parameter form |
-| `ctrl+e` | edit the highlighted snippet's file in the editor |
+| `alt+enter` | choose the raw commands and skip the parameter forms |
+| `ctrl+e` | edit every chosen snippet in the editor |
 | `esc`, `ctrl+c` | cancel |
 
 `--query` sets the initial filter. `--color` (or `color = true`) colours the
