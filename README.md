@@ -391,7 +391,9 @@ The snippets are managed in the TOML file, so it's easy to edit.
 
 In the picker, `ctrl+e` opens the chosen snippets in the editor at their own
 blocks and leaves the picker, one after another when several are marked. That is
-quicker than choosing the file yourself when `snippetdirs` is in use.
+quicker than choosing the file yourself when `snippetdirs` is in use. The editor
+is attached to the terminal, so it also works when `pet search` runs from a
+shell binding that captures its output.
 
 ## Delete snippets
 `pet rm` opens the picker and deletes what you choose. Mark several with `tab`.

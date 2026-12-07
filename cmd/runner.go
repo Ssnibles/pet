@@ -32,11 +32,32 @@ func (r runner) run(command string, in io.Reader, out io.Writer) error {
 
 // edit opens file in the configured editor at the given line. A line of zero
 // opens the file at the top.
+//
+// The editor is attached to the controlling terminal, because ctrl+e runs while
+// pet's stdout is captured by a shell binding, and an editor cannot draw on a
+// pipe.
 func (r runner) edit(editor, file string, line int) error {
 	if editor == "" {
 		return errors.New("no editor configured, set editor in the config")
 	}
-	return r.run(editorCommand(editor, file, line), os.Stdin, os.Stdout)
+
+	process, err := newProcess(r.prefix, editorCommand(editor, file, line))
+	if err != nil {
+		return err
+	}
+
+	if tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0); err == nil {
+		defer tty.Close()
+		process.Stdin = tty
+		process.Stdout = tty
+		process.Stderr = tty
+	} else {
+		process.Stdin = os.Stdin
+		process.Stdout = os.Stdout
+		process.Stderr = os.Stderr
+	}
+
+	return process.Run()
 }
 
 // ExitStatus reports a non-zero status that pet should adopt without printing
