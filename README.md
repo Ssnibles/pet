@@ -479,7 +479,8 @@ the characters it aligned. Matches are listed in description and command
 columns. The command under the cursor is shown in full in a preview pane below
 the list, with its tags below it and its parameters highlighted in the accent
 colour just as they are in the parameter form. The match count is shown at the
-top right of the search line.
+top right of the search line. A scrollbar on the right shows the position when
+the list is longer than the screen.
 
 | Key | Action |
 | --- | --- |

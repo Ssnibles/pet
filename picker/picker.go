@@ -31,6 +31,9 @@ const (
 	cursorBar           = "▌"
 	markDot             = "●"
 	previewLabel        = "Preview"
+	scrollbarWidth      = 2 // a gap and the bar
+	scrollTrack         = "│"
+	scrollThumb         = "█"
 	minCommandWidth     = 8
 	minDescriptionWidth = len("DESCRIPTION")
 )
@@ -257,9 +260,14 @@ func (m *model) View() string {
 		message := strings.Repeat(" ", gutterWidth) + "no matching snippets"
 		lines = append(lines, m.styles.Muted.Render(truncate(message, width)))
 	} else {
+		bar := m.scrollbar()
 		visible := min(len(m.matches)-m.offset, m.listHeight())
 		for i := range visible {
-			lines = append(lines, m.row(m.offset+i, width))
+			line := m.row(m.offset+i, width)
+			if bar != nil {
+				line += bar[i]
+			}
+			lines = append(lines, line)
 		}
 	}
 
@@ -636,7 +644,7 @@ func (m *model) resize(width, height int) {
 // layout sizes the columns to the terminal. The command gets the space that
 // is left, so it stays readable as the window narrows.
 func (m *model) layout() {
-	content := max(m.width-gutterWidth, 1)
+	content := max(m.width-gutterWidth-scrollbarWidth, 1)
 
 	description := min(max(m.maxDescription, minDescriptionWidth),
 		max(content*2/5, minDescriptionWidth))
@@ -650,6 +658,33 @@ func (m *model) layout() {
 
 	m.descriptionWidth = description
 	m.commandWidth = max(command, 1)
+}
+
+// scrollbar returns one cell per list row, or nil when every match fits. The
+// bar sits in the last column, with a gap before it.
+func (m *model) scrollbar() []string {
+	rows := m.listHeight()
+	total := len(m.matches)
+	if rows <= 0 || total <= rows {
+		return nil
+	}
+
+	// The thumb covers the visible share of the track, and the space left
+	// carries it from the top to the bottom as the offset grows.
+	thumbSize := min(max(rows*rows/total, 1), rows)
+	pos := (rows - thumbSize) * m.offset / (total - rows)
+
+	track := " " + m.styles.Dim.Render(scrollTrack)
+	thumb := " " + m.styles.Muted.Render(scrollThumb)
+
+	bar := make([]string, rows)
+	for i := range bar {
+		bar[i] = track
+		if i >= pos && i < pos+thumbSize {
+			bar[i] = thumb
+		}
+	}
+	return bar
 }
 
 func (m *model) listHeight() int {

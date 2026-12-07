@@ -38,6 +38,26 @@ func setQuery(m *model, query string) {
 	m.refilter()
 }
 
+// scrollbarModel builds a list long enough to scroll at the usual size.
+func scrollbarModel(t *testing.T) *model {
+	t.Helper()
+	return longList(t, 30)
+}
+
+// longList builds a model with total snippets at the usual size.
+func longList(t *testing.T, total int) *model {
+	t.Helper()
+
+	list := make([]snippet.SnippetInfo, total)
+	for i := range list {
+		list[i] = snippet.SnippetInfo{Description: "item", Command: "cmd"}
+	}
+
+	m := newModel(list, Options{})
+	m.resize(80, 24)
+	return m
+}
+
 func chosen(m *model) []string {
 	var commands []string
 	for _, s := range m.chosen {
@@ -599,4 +619,72 @@ func TestFuzzyQueryFallsBackToTheMatchedPositions(t *testing.T) {
 	row := m.row(0, 80)
 	assert.Equal(t, 3, strings.Count(row, "\x1b[1;38;5;212;48;5;237m"),
 		"the fuzzy alignment marks three characters")
+}
+
+func TestScrollbarIsHiddenWhenEverythingFits(t *testing.T) {
+	m := testModel(t, Options{})
+
+	assert.Nil(t, m.scrollbar(), "a short list needs no scrollbar")
+}
+
+func TestScrollbarThumbScalesWithTheList(t *testing.T) {
+	rows := longList(t, 10).listHeight()
+
+	for _, tt := range []struct {
+		total int
+		want  int
+	}{
+		{10, 0},
+		{11, rows - 1},
+		{20, rows / 2},
+		{30, rows * rows / 30},
+		{60, 1},
+	} {
+		bar := longList(t, tt.total).scrollbar()
+		thumb := 0
+		for _, cell := range bar {
+			if ansi.Strip(cell) == " "+scrollThumb {
+				thumb++
+			}
+		}
+		assert.Equal(t, tt.want, thumb, "a list of %d", tt.total)
+	}
+}
+
+func TestScrollbarFillsTheList(t *testing.T) {
+	m := scrollbarModel(t)
+
+	bar := m.scrollbar()
+	require.Len(t, bar, m.listHeight())
+	assert.Contains(t, ansi.Strip(bar[0]), scrollThumb, "the thumb starts at the top")
+	assert.Contains(t, ansi.Strip(bar[len(bar)-1]), scrollTrack, "the rest is track")
+}
+
+func TestScrollbarFollowsTheOffset(t *testing.T) {
+	m := scrollbarModel(t)
+	m.move(-1)
+
+	bar := m.scrollbar()
+	require.NotEmpty(t, bar)
+	assert.Contains(t, ansi.Strip(bar[len(bar)-1]), scrollThumb,
+		"the thumb follows the cursor to the last row")
+}
+
+func TestScrollbarSitsAtTheRightEdge(t *testing.T) {
+	m := scrollbarModel(t)
+	bar := m.scrollbar()
+	require.NotNil(t, bar)
+
+	line := m.row(0, 80) + bar[0]
+	assert.Equal(t, 80, ansi.StringWidth(line))
+	assert.True(t, strings.HasSuffix(ansi.Strip(line), scrollThumb))
+}
+
+func TestViewFitsWithAScrollbar(t *testing.T) {
+	m := scrollbarModel(t)
+	m.resize(40, 12)
+
+	for i, line := range strings.Split(m.View(), "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 40, "line %d is too wide", i)
+	}
 }
