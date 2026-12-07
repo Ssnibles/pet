@@ -84,5 +84,6 @@ func TestCommandsWriteToTheCobraWriter(t *testing.T) {
 	cmd.SetArgs([]string{"version"})
 
 	require.NoError(t, cmd.Execute())
-	assert.Equal(t, "pet version dev\n", out.String())
+	// The build can override version, so compare with the variable.
+	assert.Equal(t, "pet version "+version+"\n", out.String())
 }
