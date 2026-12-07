@@ -117,8 +117,8 @@ must be writable; otherwise the message stays in the window and nothing is
 saved. If the file is not `snippetfile` and not below `snippetdirs`, pet says so
 after saving, because `pet list` will not show it until it is configured.
 
-The same editing keys work in the parameter form: `ctrl+j` and `ctrl+k` move the
-caret, `ctrl+backspace` deletes a word, and `ctrl+r` clears every field. `tab`,
+Both forms use the same editing keys: `ctrl+j` and `ctrl+k` move the caret,
+`ctrl+backspace` deletes a word, and `ctrl+r` clears every field. `tab`,
 `shift+tab` and the up and down arrows move between fields.
 
 The same choice is on the command line with `--file`, for the paths that do not
@@ -703,11 +703,10 @@ the list is longer than the screen.
 | Key | Action |
 | --- | --- |
 | any text | filter the list |
-| `down`, `ctrl+n` | next snippet |
-| `up`, `ctrl+p` | previous snippet |
+| `down`, `ctrl+j`, `ctrl+n` | next snippet |
+| `up`, `ctrl+k`, `ctrl+p` | previous snippet |
 | `pgdown`, `pgup` | move by a screen |
-| `ctrl+j`, `ctrl+k` | move the caret in the search line |
-| `ctrl+backspace` | delete the word before the caret |
+| `ctrl+backspace` | delete the word before the caret in the search line |
 | `ctrl+r` | clear the search line |
 | `tab` | mark the hovered snippet and move down |
 | `shift+tab` | mark the hovered snippet and move up |

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -726,20 +727,19 @@ func TestCtrlEEditsTheHoveredSnippet(t *testing.T) {
 	assert.Equal(t, []string{"ls -la"}, chosen(m))
 }
 
-func TestCtrlJAndCtrlKMoveTheQueryCaret(t *testing.T) {
-	m := newModel(testSnippets(), Options{})
-	m.resize(80, 24)
-	setQuery(m, "git")
-	m.input.CursorEnd()
-	require.Equal(t, 3, m.input.Position())
+func TestCtrlJAndCtrlKMoveTheList(t *testing.T) {
+	m := testModel(t, Options{})
 
-	before := m.cursor
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
-	assert.Equal(t, 2, m.input.Position(), "ctrl+j moves the caret left")
-	assert.Equal(t, before, m.cursor, "the list cursor stays put")
+	assert.Equal(t, 1, m.cursor)
 
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
-	assert.Equal(t, 3, m.input.Position(), "ctrl+k moves the caret right")
+	assert.Equal(t, 0, m.cursor)
+}
+
+func TestPickerCursorIsSteady(t *testing.T) {
+	m := newModel(testSnippets(), Options{})
+	assert.Equal(t, cursor.CursorStatic, m.input.Cursor.Mode(), "the caret stays visible")
 }
 
 func TestCtrlNStillMovesTheList(t *testing.T) {

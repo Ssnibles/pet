@@ -189,7 +189,7 @@ func newModel(list []snippet.SnippetInfo, opts Options) *model {
 	}
 
 	m.input = textinput.New()
-	ui.EditingKeys(&m.input)
+	ui.ConfigureInput(&m.input)
 	m.input.Prompt = "Snippets> "
 	m.input.PromptStyle = m.styles.Accent
 	m.input.SetValue(opts.Query)
@@ -227,10 +227,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// second action is on a key that can be told apart.
 			m.commit(true)
 			return m, tea.Quit
-		case "up", "ctrl+p":
+		case "up", "ctrl+k", "ctrl+p":
 			m.move(-1)
 			return m, nil
-		case "down", "ctrl+n":
+		case "down", "ctrl+j", "ctrl+n":
 			m.move(1)
 			return m, nil
 		case "ctrl+r":

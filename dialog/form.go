@@ -113,7 +113,7 @@ func newForm(content Content, fields []Field, width int, renderer *lipgloss.Rend
 
 		input := textinput.New()
 		input.Prompt = ""
-		ui.EditingKeys(&input)
+		ui.ConfigureInput(&input)
 		input.SetValue(value)
 		input.CursorEnd()
 

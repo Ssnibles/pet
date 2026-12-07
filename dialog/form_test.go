@@ -544,3 +544,18 @@ func TestCtrlRClearsEveryField(t *testing.T) {
 	assert.Empty(t, m.fields[1].input.Value())
 	assert.Equal(t, 0, m.focus, "the focus goes back to the first field")
 }
+
+func TestFormCursorIsSteady(t *testing.T) {
+	m := newForm(Content{}, []Field{
+		{Label: "A", Value: "a"},
+		{Label: "B", Value: "b"},
+	}, 60, nil)
+	m = press(m, "tab")
+
+	// A blink message must not hide a steady caret.
+	next, _ := m.Update(cursor.BlinkMsg{})
+	m = next.(*form)
+
+	assert.Equal(t, cursor.CursorStatic, m.fields[1].input.Cursor.Mode())
+	assert.False(t, m.fields[1].input.Cursor.Blink, "the caret stays visible")
+}
