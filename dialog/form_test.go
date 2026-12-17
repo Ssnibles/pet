@@ -54,6 +54,12 @@ func key(s string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyCtrlL}
 	case "ctrl+r":
 		return tea.KeyMsg{Type: tea.KeyCtrlR}
+	case "ctrl+n":
+		return tea.KeyMsg{Type: tea.KeyCtrlN}
+	case "ctrl+p":
+		return tea.KeyMsg{Type: tea.KeyCtrlP}
+	case "ctrl+space":
+		return tea.KeyMsg{Type: tea.KeyCtrlAt}
 	case "ctrl+w":
 		return tea.KeyMsg{Type: tea.KeyCtrlW}
 	case "esc":
@@ -194,6 +200,12 @@ func TestFormMoveFocusWithTabAndArrows(t *testing.T) {
 
 	m = press(m, "ctrl+k")
 	assert.Equal(t, 1, m.focus, "ctrl+k moves up a field")
+
+	m = press(m, "ctrl+n")
+	assert.Equal(t, 2, m.focus, "ctrl+n moves down a field")
+
+	m = press(m, "ctrl+p")
+	assert.Equal(t, 1, m.focus, "ctrl+p moves up a field")
 }
 
 func TestFormCancel(t *testing.T) {

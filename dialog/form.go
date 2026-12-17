@@ -23,6 +23,8 @@ const (
 	defaultWidth  = 60
 	defaultHeight = 24
 	focusMarker   = "▌"
+	// maxCompletionRows keeps the popup from crowding out the preview.
+	maxCompletionRows = 5
 )
 
 // Content is what the form shows above the fields: a title, an optional
@@ -55,16 +57,22 @@ type Field struct {
 	// Required keeps the form open while the value is empty, moving the focus
 	// to the field instead of committing.
 	Required bool
+	// Complete returns the suggestions for the current value. A nil function
+	// means the field has no completion popup.
+	Complete func(string) []string
 }
 
 // field is one row of the form. A field with options is cycled with the arrow
 // keys and remains editable.
 type field struct {
-	name     string
-	options  []string
-	option   int
-	required bool
-	input    textinput.Model
+	name        string
+	options     []string
+	option      int
+	required    bool
+	complete    func(string) []string
+	suggestions []string
+	suggestion  int
+	input       textinput.Model
 }
 
 // form is the bubbletea model for the floating window.
@@ -121,6 +129,7 @@ func newForm(content Content, fields []Field, width int, renderer *lipgloss.Rend
 			name:     spec.Label,
 			options:  options,
 			required: spec.Required,
+			complete: spec.Complete,
 			input:    input,
 		})
 	}
@@ -151,10 +160,21 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.String() {
-		case "esc", "ctrl+c":
+		case "ctrl+c":
+			m.cancel = true
+			return m, tea.Quit
+		case "esc":
+			if m.completionOpen() {
+				m.closeCompletion()
+				return m, nil
+			}
 			m.cancel = true
 			return m, tea.Quit
 		case "enter":
+			if m.completionOpen() {
+				m.acceptCompletion()
+				return m, nil
+			}
 			if ok, cmd := m.ready(); !ok {
 				return m, cmd
 			}
@@ -175,12 +195,33 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.done = true
 			m.insert = true
 			return m, tea.Quit
-		case "tab", "down", "ctrl+j":
+		case "tab":
+			if m.completionOpen() {
+				m.acceptCompletion()
+				return m, nil
+			}
 			cmd := m.move(1)
 			return m, cmd
-		case "shift+tab", "up", "ctrl+k":
+		case "down", "ctrl+j", "ctrl+n":
+			if m.completionOpen() {
+				m.moveSuggestion(1)
+				return m, nil
+			}
+			cmd := m.move(1)
+			return m, cmd
+		case "up", "ctrl+k", "ctrl+p":
+			if m.completionOpen() {
+				m.moveSuggestion(-1)
+				return m, nil
+			}
 			cmd := m.move(-1)
 			return m, cmd
+		case "shift+tab":
+			cmd := m.move(-1)
+			return m, cmd
+		case "ctrl+@":
+			m.refreshCompletion(true)
+			return m, nil
 		case "ctrl+r":
 			cmd := m.clearFields()
 			return m, cmd
@@ -208,8 +249,12 @@ func (m *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = ""
 	}
 
+	before := m.fields[m.focus].input.Value()
 	var cmd tea.Cmd
 	m.fields[m.focus].input, cmd = m.fields[m.focus].input.Update(msg)
+	if m.fields[m.focus].input.Value() != before {
+		m.refreshCompletion(false)
+	}
 	return m, cmd
 }
 
@@ -235,6 +280,7 @@ func (m *form) body() []string {
 	for i := range m.fields {
 		lines = append(lines, m.fieldLine(i))
 	}
+	lines = append(lines, m.completionLines()...)
 
 	if m.err != "" {
 		// The accent marks what needs attention, as it does in the picker.
@@ -243,6 +289,101 @@ func (m *form) body() []string {
 
 	help := m.helpLine()
 	return append(lines, "", help)
+}
+
+func (m *form) completionOpen() bool {
+	return len(m.fields) > 0 && len(m.fields[m.focus].suggestions) > 0
+}
+
+func (m *form) closeCompletion() {
+	for i := range m.fields {
+		m.fields[i].suggestions = nil
+		m.fields[i].suggestion = 0
+	}
+}
+
+// refreshCompletion reloads the focused field's suggestions. Unless keepExact
+// is set, a suggestion equal to the typed value is dropped so the popup closes
+// once a path is complete.
+func (m *form) refreshCompletion(keepExact bool) {
+	if len(m.fields) == 0 {
+		return
+	}
+	f := &m.fields[m.focus]
+	f.suggestion = 0
+	if f.complete == nil {
+		f.suggestions = nil
+		return
+	}
+
+	value := f.input.Value()
+	suggestions := f.complete(value)
+	if !keepExact {
+		kept := suggestions[:0]
+		for _, s := range suggestions {
+			if s != value {
+				kept = append(kept, s)
+			}
+		}
+		suggestions = kept
+	}
+	f.suggestions = suggestions
+}
+
+func (m *form) moveSuggestion(delta int) {
+	f := &m.fields[m.focus]
+	f.suggestion = (f.suggestion + delta + len(f.suggestions)) % len(f.suggestions)
+}
+
+func (m *form) acceptCompletion() {
+	if !m.completionOpen() {
+		return
+	}
+	f := &m.fields[m.focus]
+	choice := f.suggestions[f.suggestion]
+	f.input.SetValue(choice)
+	f.input.CursorEnd()
+	f.suggestion = 0
+	if isDirCompletion(choice) {
+		m.refreshCompletion(false)
+		return
+	}
+	m.closeCompletion()
+}
+
+func (m *form) completionRowCount() int {
+	if !m.completionOpen() {
+		return 0
+	}
+	return min(len(m.fields[m.focus].suggestions), maxCompletionRows)
+}
+
+// completionLines renders the visible slice of suggestions under the focused
+// field, keeping the selected row in view.
+func (m *form) completionLines() []string {
+	if !m.completionOpen() {
+		return nil
+	}
+	f := &m.fields[m.focus]
+	rows := m.completionRowCount()
+	start := f.suggestion - rows/2
+	if start < 0 {
+		start = 0
+	}
+	if start+rows > len(f.suggestions) {
+		start = len(f.suggestions) - rows
+	}
+
+	lines := make([]string, 0, rows)
+	for i := start; i < start+rows; i++ {
+		text := ui.Truncate(f.suggestions[i], max(m.contentWidth()-4, 1))
+		if i == f.suggestion {
+			lines = append(lines, m.styles.Accent.Render("  > "+text))
+			continue
+		}
+		lines = append(lines, m.styles.Muted.Render("    "+text))
+	}
+	return lines
 }
 
 // previewLines renders the command with the values typed so far, showing the
@@ -309,24 +450,36 @@ func (m *form) fieldLine(i int) string {
 	return line
 }
 
-// helpLine lists the keys that do something in this form. Tab and the arrow
-// keys are conventional, so only cycling needs a hint. The optional hints are
-// dropped on a narrow panel rather than wrapped.
+// helpLine lists the keys that do something in this form. The optional hints
+// are dropped on a narrow panel rather than wrapped.
 func (m *form) helpLine() string {
 	enter := cmp.Or(m.content.EnterHint, "run")
 	insert := cmp.Or(m.content.InsertHint, "insert")
 
 	var hints ui.Hints
+	if m.completionOpen() {
+		hints = append(hints, ui.Hint{Key: "up/down", Action: "choose", Optional: true})
+	} else if len(m.fields) > 0 && m.fields[m.focus].complete != nil {
+		hints = append(hints, ui.Hint{Key: "ctrl+space", Action: "complete", Optional: true})
+	}
 	if m.hasOptions() {
 		hints = append(hints, ui.Hint{Key: "left/right", Action: "change", Optional: true})
 	}
-	hints = append(hints, ui.Hint{Key: "enter", Action: enter})
+	enterAction := enter
+	if m.completionOpen() {
+		enterAction = "complete"
+	}
+	hints = append(hints, ui.Hint{Key: "enter", Action: enterAction})
 	if insert != enter {
 		hints = append(hints, ui.Hint{Key: "alt+enter", Action: insert, Optional: true})
 	}
+	escAction := "cancel"
+	if m.completionOpen() {
+		escAction = "close"
+	}
 	hints = append(hints,
 		ui.Hint{Key: "ctrl+r", Action: "clear", Optional: true},
-		ui.Hint{Key: "esc", Action: "cancel"},
+		ui.Hint{Key: "esc", Action: escAction},
 	)
 
 	return hints.Fit(m.styles, m.contentWidth())
@@ -352,8 +505,6 @@ func (m *form) resize(width int) {
 }
 
 // ready reports whether every required field has a value. When one does not,
-// it takes the focus so the user can see what is missing.
-// ready reports whether every required field has a value. When one does not,
 // it takes the focus and returns the command that starts that cursor blinking.
 func (m *form) ready() (bool, tea.Cmd) {
 	for i := range m.fields {
@@ -376,6 +527,7 @@ func (m *form) move(delta int) tea.Cmd {
 func (m *form) focusOn(i int) tea.Cmd {
 	m.fields[m.focus].input.Blur()
 	m.focus = i
+	m.closeCompletion()
 	cmd := m.fields[m.focus].input.Focus()
 	m.focusStyles()
 	return cmd
@@ -405,6 +557,7 @@ func (m *form) cycle(delta int) {
 	f.option = (f.option + delta + len(f.options)) % len(f.options)
 	f.input.SetValue(f.options[f.option])
 	f.input.CursorEnd()
+	m.closeCompletion()
 }
 
 func (m *form) collect() []Parameter {
@@ -429,11 +582,16 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 	return Result{Command: Fill(content.Command, m.collect()), Insert: m.insert}, nil
 }
 
-// fieldsOf turns parameters into form fields.
+// fieldsOf turns parameters into form fields. Parameters named like paths get
+// filesystem completion.
 func fieldsOf(params []Parameter) []Field {
 	fields := make([]Field, len(params))
 	for i, p := range params {
-		fields[i] = Field{Label: p.Name, Value: p.Value}
+		field := Field{Label: p.Name, Value: p.Value}
+		if isPathField(p.Name) {
+			field.Complete = CompletePath
+		}
+		fields[i] = field
 	}
 	return fields
 }
@@ -530,6 +688,7 @@ func (m *form) previewHeight() int {
 	if len(m.fields) > 0 {
 		fixed += len(m.fields) + 1
 	}
+	fixed += m.completionRowCount()
 	if m.content.Description != "" {
 		fixed++
 	}
@@ -580,5 +739,6 @@ func (m *form) clearFields() tea.Cmd {
 	if len(m.fields) > 0 {
 		return m.focusOn(0)
 	}
+	m.closeCompletion()
 	return nil
 }
