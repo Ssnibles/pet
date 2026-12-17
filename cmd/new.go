@@ -58,6 +58,7 @@ func newNewCmd(o *options) *cobra.Command {
 		"set the tags without prompting (comma separated)")
 	cmd.Flags().StringVar(&o.new.file, "file", "",
 		"snippet file to add to (default is the configured snippet file)")
+	_ = cmd.RegisterFlagCompletionFunc("tags", o.completeTags)
 
 	// Everything after the first word belongs to the command, so
 	// "pet new git log --oneline" works without a -- separator.

@@ -28,7 +28,7 @@ func newRmCmd(o *options) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.rm.force, "force", false, "delete without asking")
 	addQueryFlag(cmd, &o.rm.query)
-	addTagFilterFlag(cmd, &o.rm.tag)
+	addTagFilterFlag(cmd, o, &o.rm.tag)
 	return cmd
 }
 

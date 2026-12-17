@@ -26,7 +26,7 @@ func newSearchCmd(o *options) *cobra.Command {
 		"output the raw command without entering the parameter form")
 	cmd.Flags().BoolVar(&o.search.color, "color", false, "colour the snippet list")
 	addQueryFlag(cmd, &o.search.query)
-	addTagFilterFlag(cmd, &o.search.tag)
+	addTagFilterFlag(cmd, o, &o.search.tag)
 	addDelimiterFlag(cmd, &o.search.delimiter)
 	return cmd
 }

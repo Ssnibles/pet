@@ -19,7 +19,8 @@ func newPrintCmd(o *options) *cobra.Command {
 			"snippet can be used from a script or an alias. One snippet must match,\n" +
 			"or --all prints every match. Parameters are filled with their defaults;\n" +
 			"--raw keeps the placeholders.",
-		PreRunE: o.loadConfig,
+		ValidArgsFunction: o.completeFirstDescription,
+		PreRunE:           o.loadConfig,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.runPrint(args, cmd.OutOrStdout())
 		},
@@ -27,7 +28,7 @@ func newPrintCmd(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&o.print.all, "all", false, "print every matching snippet")
 	cmd.Flags().BoolVar(&o.print.raw, "raw", false,
 		"print the command with its parameter placeholders")
-	addTagFilterFlag(cmd, &o.print.tag)
+	addTagFilterFlag(cmd, o, &o.print.tag)
 	return cmd
 }
 

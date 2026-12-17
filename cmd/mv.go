@@ -15,8 +15,9 @@ func newMvCmd(o *options) *cobra.Command {
 		Short:   "Rename a snippet description",
 		Long: "Rename a snippet by its exact description. The new description must\n" +
 			"not already be in use.",
-		Args:    cobra.ExactArgs(2),
-		PreRunE: o.loadConfig,
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: o.completeFirstDescription,
+		PreRunE:           o.loadConfig,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.runMv(args[0], args[1], cmd.OutOrStdout())
 		},

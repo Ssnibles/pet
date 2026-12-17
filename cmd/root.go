@@ -302,12 +302,14 @@ func addQueryFlag(cmd *cobra.Command, query *string) {
 	cmd.Flags().StringVarP(query, "query", "q", "", "initial value for the query")
 }
 
-func addTagFilterFlag(cmd *cobra.Command, tag *string) {
+func addTagFilterFlag(cmd *cobra.Command, o *options, tag *string) {
 	cmd.Flags().StringVarP(tag, "tag", "t", "", "filter by tag (comma separated)")
 	// list has always called the flag --tags. Keep that spelling working
 	// everywhere without showing two names for the same option.
 	cmd.Flags().StringVar(tag, "tags", "", "alias for --tag")
 	_ = cmd.Flags().MarkHidden("tags")
+	_ = cmd.RegisterFlagCompletionFunc("tag", o.completeTags)
+	_ = cmd.RegisterFlagCompletionFunc("tags", o.completeTags)
 }
 
 func addDelimiterFlag(cmd *cobra.Command, delimiter *string) {

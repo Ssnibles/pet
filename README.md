@@ -910,9 +910,10 @@ See [Select snippets at the current line](#select-snippets-at-the-current-line-l
 
 
 ## Shell completion
-`pet completion zsh` (or `bash`, `fish`) prints a completion script. A zsh
-completion is also shipped in `misc/completions/zsh/_pet` and installed by the
-Homebrew formula. For example:
+`pet completion zsh` (or `bash`, `fish`) prints a completion script. It suggests
+snippet descriptions for `pet print` and `pet mv`, tags for `--tag`, and format
+names for `--format`. A zsh completion is also shipped in
+`misc/completions/zsh/_pet` and installed by the Homebrew formula. For example:
 
 ```
 pet completion zsh > "${fpath[1]}/_pet"

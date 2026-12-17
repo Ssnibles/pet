@@ -26,7 +26,7 @@ func newClipCmd(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&o.clip.showCommand, "command", false,
 		"print the selected command before copying it")
 	addQueryFlag(cmd, &o.clip.query)
-	addTagFilterFlag(cmd, &o.clip.tag)
+	addTagFilterFlag(cmd, o, &o.clip.tag)
 	addDelimiterFlag(cmd, &o.clip.delimiter)
 	return cmd
 }

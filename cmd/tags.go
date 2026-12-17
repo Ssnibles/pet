@@ -23,6 +23,8 @@ func newTagsCmd(o *options) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&o.tags.format, "format", defaultFormat,
 		"output format: text or json")
+	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions(
+		[]cobra.Completion{"text", "json"}, cobra.ShellCompDirectiveNoFileComp))
 	return cmd
 }
 

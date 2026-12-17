@@ -26,7 +26,7 @@ func newExecCmd(o *options) *cobra.Command {
 	cmd.Flags().BoolVarP(&o.exec.silent, "silent", "s", false,
 		"do not print the command before running it")
 	addQueryFlag(cmd, &o.exec.query)
-	addTagFilterFlag(cmd, &o.exec.tag)
+	addTagFilterFlag(cmd, o, &o.exec.tag)
 	addDelimiterFlag(cmd, &o.exec.delimiter)
 	return cmd
 }

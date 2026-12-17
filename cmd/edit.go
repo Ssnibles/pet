@@ -18,7 +18,7 @@ func newEditCmd(o *options) *cobra.Command {
 		},
 	}
 	addQueryFlag(cmd, &o.edit.query)
-	addTagFilterFlag(cmd, &o.edit.tag)
+	addTagFilterFlag(cmd, o, &o.edit.tag)
 	return cmd
 }
 

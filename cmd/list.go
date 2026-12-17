@@ -30,7 +30,9 @@ func newListCmd(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&o.list.oneLine, "oneline", false, "display snippets in one line")
 	cmd.Flags().StringVar(&o.list.format, "format", defaultFormat,
 		"output format: text, json or toml")
-	addTagFilterFlag(cmd, &o.list.tag)
+	addTagFilterFlag(cmd, o, &o.list.tag)
+	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions(
+		[]cobra.Completion{"text", "json", "toml"}, cobra.ShellCompDirectiveNoFileComp))
 	return cmd
 }
 
