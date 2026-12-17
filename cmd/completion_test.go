@@ -55,8 +55,9 @@ func TestCompletionSuggestsSnippetValues(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"print descriptions", []string{"print", ""}, []string{"Git: log", "Docker: ps"}},
-		{"mv descriptions", []string{"mv", ""}, []string{"Git: log", "Docker: ps"}},
+		{"print descriptions", []string{"print", ""}, []string{"Git: log\tgit log", "Docker: ps\tdocker ps"}},
+		{"print after first word", []string{"print", "git", ""}, []string{"Git: log\tgit log"}},
+		{"mv descriptions", []string{"mv", ""}, []string{"Git: log\tgit log", "Docker: ps\tdocker ps"}},
 		{"mv second argument", []string{"mv", "Git: log", ""}, nil},
 		{"tags", []string{"list", "--tag", ""}, []string{"docker", "git", "log"}},
 		{"tags after comma", []string{"list", "--tag", "git,"}, []string{"git,docker", "git,log"}},
@@ -101,6 +102,20 @@ func TestCompletionDoesNotCreateTheDefaultConfigDir(t *testing.T) {
 
 	_, err := os.Stat(dir)
 	assert.ErrorIs(t, err, os.ErrNotExist, "completion must not create the config directory")
+}
+
+func TestSnippetDescriptionCompletions(t *testing.T) {
+	completions := snippetDescriptionCompletions([]snippet.SnippetInfo{
+		{Description: "First", Command: "echo\tone\ntwo"},
+		{Description: "First", Command: "duplicate"},
+		{Description: "No command"},
+		{Command: "ignored"},
+	})
+
+	assert.Equal(t, []string{
+		"First\techo one two",
+		"No command",
+	}, completions)
 }
 
 func TestCompleteTagWord(t *testing.T) {

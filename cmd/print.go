@@ -19,7 +19,7 @@ func newPrintCmd(o *options) *cobra.Command {
 			"snippet can be used from a script or an alias. One snippet must match,\n" +
 			"or --all prints every match. Parameters are filled with their defaults;\n" +
 			"--raw keeps the placeholders.",
-		ValidArgsFunction: o.completeFirstDescription,
+		ValidArgsFunction: o.completePrintArgs,
 		PreRunE:           o.loadConfig,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.runPrint(args, cmd.OutOrStdout())

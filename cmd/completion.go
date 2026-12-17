@@ -82,19 +82,42 @@ func completeTagChoices(tags []string, head, word string, chosen map[string]bool
 	return completions
 }
 
-// completeFirstDescription suggests snippet descriptions for the first
-// argument only, since later arguments are either a new name or a query
-// continuation.
+// completeFirstDescription suggests snippet descriptions for the first argument
+// only, for commands that accept one old name.
 func (o *options) completeFirstDescription(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
+	return snippetDescriptionCompletions(o.completionSnippets()), cobra.ShellCompDirectiveNoFileComp
+}
 
-	var completions []cobra.Completion
-	for _, s := range o.completionSnippets() {
-		if s.Description != "" {
-			completions = append(completions, s.Description)
-		}
+// completePrintArgs suggests descriptions matching the query typed so far.
+func (o *options) completePrintArgs(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	snippets := o.completionSnippets()
+	if len(args) > 0 {
+		snippets = matchingSnippets(snippets, strings.Join(args, " "))
 	}
-	return completions, cobra.ShellCompDirectiveNoFileComp
+	return snippetDescriptionCompletions(snippets), cobra.ShellCompDirectiveNoFileComp
+}
+
+// snippetDescriptionCompletions names each snippet once and includes its
+// command as the completion description. Whitespace is collapsed because a
+// shell cannot show a description with tabs or newlines.
+func snippetDescriptionCompletions(snippets []snippet.SnippetInfo) []cobra.Completion {
+	seen := map[string]bool{}
+	var completions []cobra.Completion
+	for _, s := range snippets {
+		if s.Description == "" || seen[s.Description] {
+			continue
+		}
+		seen[s.Description] = true
+
+		command := strings.Join(strings.Fields(s.Command), " ")
+		if command == "" {
+			completions = append(completions, s.Description)
+			continue
+		}
+		completions = append(completions, cobra.CompletionWithDesc(s.Description, command))
+	}
+	return completions
 }
