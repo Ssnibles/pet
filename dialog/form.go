@@ -57,8 +57,9 @@ type Field struct {
 	// Required keeps the form open while the value is empty, moving the focus
 	// to the field instead of committing.
 	Required bool
-	// Complete returns the suggestions for the current value. A nil function
-	// means the field has no completion popup.
+	// Complete returns the suggestions for the current value. The returned
+	// slice is not modified. A nil function means the field has no completion
+	// popup.
 	Complete func(string) []string
 }
 
@@ -319,7 +320,7 @@ func (m *form) refreshCompletion(keepExact bool) {
 	value := f.input.Value()
 	suggestions := f.complete(value)
 	if !keepExact {
-		kept := suggestions[:0]
+		kept := make([]string, 0, len(suggestions))
 		for _, s := range suggestions {
 			if s != value {
 				kept = append(kept, s)

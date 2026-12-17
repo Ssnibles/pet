@@ -216,3 +216,15 @@ func TestPathPrefixMatching(t *testing.T) {
 	assert.True(t, matchesPrefix("Document.docx", "doc", true))
 	assert.True(t, matchesPrefix("docs", "doc", false))
 }
+
+func TestFormCompletionDoesNotModifyTheSourceSlice(t *testing.T) {
+	shared := []string{"doc", "document.docx"}
+	m := newForm(Content{}, []Field{{
+		Label:    "input",
+		Complete: func(string) []string { return shared },
+	}}, 60, nil)
+
+	m = press(m, "d", "o", "c")
+	assert.Equal(t, []string{"doc", "document.docx"}, shared)
+	assert.Equal(t, []string{"document.docx"}, m.fields[0].suggestions)
+}
