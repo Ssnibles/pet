@@ -175,3 +175,44 @@ func TestFormUsesPathCompletionForPathParameters(t *testing.T) {
 	assert.Nil(t, m.fields[1].complete)
 	assert.NotNil(t, m.fields[2].complete)
 }
+
+func TestCompletePathOrdersDirectoriesFirst(t *testing.T) {
+	dir := t.TempDir()
+	sep := string(filepath.Separator)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "z-dir"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "B.txt"), nil, 0o600))
+	base := dir + sep
+
+	assert.Equal(t, []string{
+		base + "z-dir" + sep,
+		base + "a.txt",
+		base + "B.txt",
+	}, CompletePath(base))
+}
+
+func TestCompletePathFollowsDirectorySymlinks(t *testing.T) {
+	dir := t.TempDir()
+	sep := string(filepath.Separator)
+	docs := filepath.Join(dir, "docs")
+	require.NoError(t, os.Mkdir(docs, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(docs, "a.txt"), nil, 0o600))
+
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(docs, link); err != nil {
+		t.Skipf("cannot create symlinks: %v", err)
+	}
+
+	base := dir + sep
+	assert.Equal(t, []string{
+		base + "docs" + sep,
+		base + "link" + sep,
+	}, CompletePath(base))
+	assert.Equal(t, []string{base + "link" + sep + "a.txt"}, CompletePath(link))
+}
+
+func TestPathPrefixMatching(t *testing.T) {
+	assert.False(t, matchesPrefix("Document.docx", "doc", false))
+	assert.True(t, matchesPrefix("Document.docx", "doc", true))
+	assert.True(t, matchesPrefix("docs", "doc", false))
+}

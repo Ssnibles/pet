@@ -1,9 +1,12 @@
 package dialog
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 // CompletePath returns filesystem paths that continue value. Directories end
@@ -20,26 +23,53 @@ func CompletePath(value string) []string {
 		}
 	}
 
-	entries, err := os.ReadDir(expandPath(dirPart))
+	dir := expandPath(dirPart)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
+	fold := caseInsensitiveDir(dir, entries)
 
-	var completions []string
+	type candidate struct {
+		value string
+		name  string
+		dir   bool
+	}
+
+	var matches []candidate
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasPrefix(name, ".") && !strings.HasPrefix(prefix, ".") {
 			continue
 		}
-		if !strings.HasPrefix(name, prefix) {
+		if !matchesPrefix(name, prefix, fold) {
 			continue
 		}
 
+		isDir := entry.IsDir() || entryPointsToDir(dir, entry)
 		completion := dirPart + name
-		if entry.IsDir() {
+		if isDir {
 			completion += string(filepath.Separator)
 		}
-		completions = append(completions, completion)
+		matches = append(matches, candidate{value: completion, name: name, dir: isDir})
+	}
+
+	slices.SortFunc(matches, func(a, b candidate) int {
+		if a.dir != b.dir {
+			if a.dir {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.name, b.name)
+	})
+
+	completions := make([]string, len(matches))
+	for i, match := range matches {
+		completions[i] = match.value
 	}
 	return completions
 }
@@ -74,6 +104,60 @@ func expandPath(p string) string {
 
 func isDirCompletion(s string) bool {
 	return strings.HasSuffix(s, "/") || strings.HasSuffix(s, string(filepath.Separator))
+}
+
+func entryPointsToDir(dir string, entry os.DirEntry) bool {
+	if entry.Type()&os.ModeSymlink == 0 {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, entry.Name()))
+	return err == nil && info.IsDir()
+}
+
+func matchesPrefix(name, prefix string, fold bool) bool {
+	if fold {
+		return strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix))
+	}
+	return strings.HasPrefix(name, prefix)
+}
+
+// caseInsensitiveDir checks whether a differently cased name resolves to the
+// same entry, which keeps completion case-insensitive only where the filesystem
+// is.
+func caseInsensitiveDir(dir string, entries []os.DirEntry) bool {
+	for _, entry := range entries {
+		name := entry.Name()
+		toggled := toggleCase(name)
+		if toggled == name {
+			continue
+		}
+
+		original, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		other, err := os.Stat(filepath.Join(dir, toggled))
+		if err == nil && os.SameFile(original, other) {
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+func toggleCase(name string) string {
+	runes := []rune(name)
+	for i, r := range runes {
+		if unicode.IsUpper(r) {
+			runes[i] = unicode.ToLower(r)
+			return string(runes)
+		}
+		if unicode.IsLower(r) {
+			runes[i] = unicode.ToUpper(r)
+			return string(runes)
+		}
+	}
+	return name
 }
 
 // isPathField guesses from a parameter name whether its value is a file or
