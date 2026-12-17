@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/knqyf263/pet/ui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -72,7 +73,7 @@ func TestFormCompletionPopup(t *testing.T) {
 	m = press(m, "d", "o", "c")
 	require.True(t, m.completionOpen())
 	body := strings.Join(bodyLines(m), "\n")
-	assert.Contains(t, body, "> docs/")
+	assert.Contains(t, body, focusMarker+" docs/")
 	assert.Contains(t, body, "document.docx")
 
 	m = press(m, "down")
@@ -92,6 +93,43 @@ func TestFormCompletionPopup(t *testing.T) {
 
 	m = press(m, "enter")
 	assert.True(t, m.done, "enter commits once the popup is closed")
+}
+
+func TestFormCompletionShowsScrollIndicators(t *testing.T) {
+	suggestions := []string{"one", "two", "three", "four", "five", "six", "seven"}
+	m := newForm(Content{}, []Field{{
+		Label:    "input",
+		Complete: func(string) []string { return suggestions },
+	}}, 60, nil)
+
+	m = press(m, "a")
+	require.True(t, m.completionOpen())
+	body := strings.Join(bodyLines(m), "\n")
+	assert.Contains(t, body, "2 more below")
+	assert.NotContains(t, body, "above")
+	for _, line := range bodyLines(m) {
+		assert.LessOrEqual(t, ui.Width(line), m.contentWidth())
+	}
+
+	m = press(m, "up")
+	body = strings.Join(bodyLines(m), "\n")
+	assert.Contains(t, body, "2 more above")
+	assert.NotContains(t, body, "below")
+}
+
+func TestAltEnterCommitsWhileCompletionIsOpen(t *testing.T) {
+	m := newForm(Content{}, []Field{{
+		Label:    "input",
+		Complete: func(string) []string { return []string{"document.docx"} },
+	}}, 60, nil)
+
+	m = press(m, "d")
+	require.True(t, m.completionOpen())
+	m = press(m, "alt+enter")
+
+	assert.True(t, m.done)
+	assert.True(t, m.insert)
+	assert.Equal(t, "d", m.fields[0].input.Value(), "alt+enter does not accept the completion")
 }
 
 func TestFormCompletionStaysOpenForDirectory(t *testing.T) {

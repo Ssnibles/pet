@@ -189,11 +189,12 @@ The parameter form takes:
 | `esc`, `ctrl+c` | cancel |
 
 Fields whose parameter name looks like a path (`input`, `output`, `path`,
-`file` and so on) complete files and directories as you type. `pet new` also
-completes its File and Tag fields. While the completion popup is open, the same
-movement keys choose a suggestion, `enter` or `tab` accepts it, and `esc` closes
-the popup. `ctrl+c` still cancels the form, and `ctrl+space` opens completion
-for the focused field.
+`file` and so on), or whose default value is a path, complete files and
+directories as you type. `pet new` also completes its File and Tag fields.
+While the completion popup is open, the same movement keys choose a suggestion,
+`enter` or `tab` accepts it, and `esc` closes the popup. `alt+enter` commits the
+form directly. `ctrl+c` still cancels the form, and `ctrl+space` opens
+completion for the focused field.
 
 Backspace deletes one character. The readline keys still work too: `ctrl+a` and
 `ctrl+e` jump to the start and end of the line, and `ctrl+u` deletes to the

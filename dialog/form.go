@@ -352,37 +352,70 @@ func (m *form) acceptCompletion() {
 	m.closeCompletion()
 }
 
-func (m *form) completionRowCount() int {
-	if !m.completionOpen() {
-		return 0
-	}
-	return min(len(m.fields[m.focus].suggestions), maxCompletionRows)
-}
-
-// completionLines renders the visible slice of suggestions under the focused
-// field, keeping the selected row in view.
-func (m *form) completionLines() []string {
-	if !m.completionOpen() {
-		return nil
-	}
+func (m *form) completionWindow() (start, end int) {
 	f := &m.fields[m.focus]
-	rows := m.completionRowCount()
-	start := f.suggestion - rows/2
+	rows := min(len(f.suggestions), maxCompletionRows)
+	start = f.suggestion - rows/2
 	if start < 0 {
 		start = 0
 	}
 	if start+rows > len(f.suggestions) {
 		start = len(f.suggestions) - rows
 	}
+	return start, start + rows
+}
 
+func (m *form) completionRowCount() int {
+	if !m.completionOpen() {
+		return 0
+	}
+	start, end := m.completionWindow()
+	rows := end - start
+	if start > 0 {
+		rows++
+	}
+	if end < len(m.fields[m.focus].suggestions) {
+		rows++
+	}
+	return rows
+}
+
+// completionLines renders the visible slice of suggestions under the focused
+// field, keeping the selected row in view and marking rows above or below.
+func (m *form) completionLines() []string {
+	if !m.completionOpen() {
+		return nil
+	}
+	f := &m.fields[m.focus]
+	start, end := m.completionWindow()
+
+	rows := end - start
+	if start > 0 {
+		rows++
+	}
+	if end < len(f.suggestions) {
+		rows++
+	}
 	lines := make([]string, 0, rows)
-	for i := start; i < start+rows; i++ {
+
+	if start > 0 {
+		more := fmt.Sprintf("  %d more above", start)
+		lines = append(lines, m.styles.Muted.Render(ui.Truncate(more, m.contentWidth())))
+	}
+	for i := start; i < end; i++ {
 		text := ui.Truncate(f.suggestions[i], max(m.contentWidth()-4, 1))
 		if i == f.suggestion {
-			lines = append(lines, m.styles.Accent.Render("  > "+text))
+			cells := m.styles.Selection.Render(" " + text)
+			padding := max(m.contentWidth()-1-ui.Width(cells), 0)
+			cells += m.styles.Selection.Render(strings.Repeat(" ", padding))
+			lines = append(lines, m.styles.Accent.Render(focusMarker)+cells)
 			continue
 		}
-		lines = append(lines, m.styles.Muted.Render("    "+text))
+		lines = append(lines, m.styles.Muted.Render("  "+text))
+	}
+	if end < len(f.suggestions) {
+		more := fmt.Sprintf("  %d more below", len(f.suggestions)-end)
+		lines = append(lines, m.styles.Muted.Render(ui.Truncate(more, m.contentWidth())))
 	}
 	return lines
 }
