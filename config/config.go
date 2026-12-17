@@ -195,7 +195,8 @@ func DefaultEditor() string {
 }
 
 // DefaultDir returns the directory pet keeps its configuration in. It is
-// overridable with PET_CONFIG_DIR.
+// overridable with PET_CONFIG_DIR. The directory is not created here; Ensure
+// creates it when it writes a default config.
 func DefaultDir() (string, error) {
 	dir := os.Getenv("PET_CONFIG_DIR")
 	if dir == "" {
@@ -215,9 +216,6 @@ func DefaultDir() (string, error) {
 		}
 	}
 
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("create config directory: %w", err)
-	}
 	return filepath.Abs(dir)
 }
 

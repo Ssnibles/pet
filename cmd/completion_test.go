@@ -87,6 +87,22 @@ func TestCompletionIgnoresMissingAndBrokenConfig(t *testing.T) {
 	assert.Empty(t, completionLines(out))
 }
 
+func TestCompletionDoesNotCreateTheDefaultConfigDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nested", "pet")
+	t.Setenv("PET_CONFIG_DIR", dir)
+
+	var out bytes.Buffer
+	cmd := NewRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"__complete", "list", "--tag", ""})
+	require.NoError(t, cmd.Execute())
+	assert.Empty(t, completionLines(out.String()))
+
+	_, err := os.Stat(dir)
+	assert.ErrorIs(t, err, os.ErrNotExist, "completion must not create the config directory")
+}
+
 func TestCompleteTagWord(t *testing.T) {
 	tags := []string{"docker", "git", "log"}
 

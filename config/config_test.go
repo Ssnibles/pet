@@ -32,9 +32,8 @@ func TestDefaultDirUsesPETConfigDir(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dir, got)
 
-	fi, err := os.Stat(got)
-	require.NoError(t, err)
-	assert.True(t, fi.IsDir())
+	_, err = os.Stat(got)
+	assert.ErrorIs(t, err, os.ErrNotExist, "DefaultDir must not create the directory")
 }
 
 func TestLoadDoesNotCreateAnything(t *testing.T) {
