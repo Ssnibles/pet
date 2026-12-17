@@ -270,15 +270,22 @@ func (o *options) createWithForm(in io.Reader, out io.Writer, args []string) err
 	descriptionIndex := len(inputs) - 1
 
 	if o.new.askTags {
+		tags := o.tagNames()
 		inputs = append(inputs, input{
-			field: dialog.Field{Label: "Tag"},
-			set:   func(value string) { newSnippet.Tag = strings.Fields(value) },
+			field: dialog.Field{Label: "Tag", Complete: func(value string) []string {
+				return completeTagWord(tags, value)
+			}},
+			set: func(value string) { newSnippet.Tag = strings.Fields(value) },
 		})
 	}
 
 	inputs = append(inputs, input{
-		field: dialog.Field{Label: "File", Value: cmp.Or(o.new.file, o.config.General.SnippetFile)},
-		set:   func(value string) { chosenFile = value },
+		field: dialog.Field{
+			Label:    "File",
+			Value:    cmp.Or(o.new.file, o.config.General.SnippetFile),
+			Complete: dialog.CompletePath,
+		},
+		set: func(value string) { chosenFile = value },
 	})
 	fileIndex := len(inputs) - 1
 

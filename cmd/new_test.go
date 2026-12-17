@@ -414,6 +414,8 @@ func TestNewAsksInTheWindow(t *testing.T) {
 	assert.False(t, fields[2].Required, "the tags are optional")
 	assert.Equal(t, "File", fields[3].Label)
 	assert.Equal(t, o.config.General.SnippetFile, fields[3].Value, "the file is prefilled")
+	assert.NotNil(t, fields[2].Complete, "the tag field completes existing tags")
+	assert.NotNil(t, fields[3].Complete, "the file field completes paths")
 }
 
 func TestNewWindowPreviewsTheCommandFromTheArguments(t *testing.T) {

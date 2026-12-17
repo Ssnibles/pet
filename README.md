@@ -179,14 +179,21 @@ The parameter form takes:
 
 | Key | Action |
 | --- | --- |
-| `tab`, `down`, `ctrl+j` | next parameter |
-| `shift+tab`, `up`, `ctrl+k` | previous parameter |
+| `tab`, `down`, `ctrl+j`, `ctrl+n` | next parameter |
+| `shift+tab`, `up`, `ctrl+k`, `ctrl+p` | previous parameter |
 | `left`, `right` | cycle through the default values of a parameter that has several |
 | `ctrl+h`, `ctrl+l` | move the caret left and right in the focused field |
 | `ctrl+r` | clear every field |
-| `enter` | run the command |
+| `enter` | run the command, or accept the highlighted completion |
 | `alt+enter` | print the command as text, or insert it at the shell line when `pet search` is bound to a key |
 | `esc`, `ctrl+c` | cancel |
+
+Fields whose parameter name looks like a path (`input`, `output`, `path`,
+`file` and so on) complete files and directories as you type. `pet new` also
+completes its File and Tag fields. While the completion popup is open, the same
+movement keys choose a suggestion, `enter` or `tab` accepts it, and `esc` closes
+the popup. `ctrl+c` still cancels the form, and `ctrl+space` opens completion
+for the focused field.
 
 Backspace deletes one character. The readline keys still work too: `ctrl+a` and
 `ctrl+e` jump to the start and end of the line, and `ctrl+u` deletes to the
