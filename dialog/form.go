@@ -583,13 +583,13 @@ func Run(content Content, params []Parameter, in io.Reader, out io.Writer) (Resu
 	return Result{Command: Fill(content.Command, m.collect()), Insert: m.insert}, nil
 }
 
-// fieldsOf turns parameters into form fields. Parameters named like paths get
-// filesystem completion.
+// fieldsOf turns parameters into form fields. Parameters named like paths or
+// already holding a path get filesystem completion.
 func fieldsOf(params []Parameter) []Field {
 	fields := make([]Field, len(params))
 	for i, p := range params {
 		field := Field{Label: p.Name, Value: p.Value}
-		if isPathField(p.Name) {
+		if isPathField(p.Name) || looksLikePath(p.Value) {
 			field.Complete = CompletePath
 		}
 		fields[i] = field

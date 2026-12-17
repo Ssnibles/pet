@@ -160,6 +160,21 @@ func toggleCase(name string) string {
 	return name
 }
 
+// looksLikePath reports whether value already reads as a filesystem path, so a
+// snippet does not need a path-like parameter name to get completion.
+func looksLikePath(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.Contains(value, "://") {
+		return false
+	}
+	if value == "." || value == ".." || value == "~" ||
+		strings.HasPrefix(value, "~/") || strings.HasPrefix(value, "./") ||
+		strings.HasPrefix(value, "../") {
+		return true
+	}
+	return strings.ContainsAny(value, `/\`)
+}
+
 // isPathField guesses from a parameter name whether its value is a file or
 // directory. It covers the names commands commonly use without asking every
 // snippet to declare its parameter types.

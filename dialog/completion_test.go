@@ -35,6 +35,15 @@ func TestCompletePathEntersADirectory(t *testing.T) {
 	assert.Equal(t, []string{docs + sep + "a.txt"}, CompletePath(docs))
 }
 
+func TestLooksLikePath(t *testing.T) {
+	for _, value := range []string{".", "..", "~", "~/docs", "./file", "../up", "/tmp/file", `C:\tmp`, "a/b"} {
+		assert.True(t, looksLikePath(value), value)
+	}
+	for _, value := range []string{"", "main", "https://example.com/a", "document.docx"} {
+		assert.False(t, looksLikePath(value), value)
+	}
+}
+
 func TestPathFieldNames(t *testing.T) {
 	for _, name := range []string{"input", "output", "file", "filename", "path", "target", "snippet_file"} {
 		assert.True(t, isPathField(name), name)
@@ -142,6 +151,18 @@ func TestCtrlCCancelsTheFormWhileThePopupIsOpen(t *testing.T) {
 	assert.True(t, m.cancel, "ctrl+c always cancels")
 }
 
+func TestFormCompletionDoesNotModifyTheSourceSlice(t *testing.T) {
+	shared := []string{"doc", "document.docx"}
+	m := newForm(Content{}, []Field{{
+		Label:    "input",
+		Complete: func(string) []string { return shared },
+	}}, 60, nil)
+
+	m = press(m, "d", "o", "c")
+	assert.Equal(t, []string{"doc", "document.docx"}, shared)
+	assert.Equal(t, []string{"document.docx"}, m.fields[0].suggestions)
+}
+
 func TestFormCompletionClosesOnAnExactTypedMatch(t *testing.T) {
 	m := newForm(Content{}, []Field{{
 		Label: "input",
@@ -174,6 +195,14 @@ func TestFormUsesPathCompletionForPathParameters(t *testing.T) {
 	assert.NotNil(t, m.fields[0].complete)
 	assert.Nil(t, m.fields[1].complete)
 	assert.NotNil(t, m.fields[2].complete)
+}
+
+func TestFormUsesPathCompletionForPathValues(t *testing.T) {
+	m := testForm(`echo <doc=/tmp/report.pdf> <url=https://example.com/a> <name=main> <dot=.>`, 80)
+	assert.NotNil(t, m.fields[0].complete)
+	assert.Nil(t, m.fields[1].complete)
+	assert.Nil(t, m.fields[2].complete)
+	assert.NotNil(t, m.fields[3].complete)
 }
 
 func TestCompletePathOrdersDirectoriesFirst(t *testing.T) {
@@ -215,16 +244,4 @@ func TestPathPrefixMatching(t *testing.T) {
 	assert.False(t, matchesPrefix("Document.docx", "doc", false))
 	assert.True(t, matchesPrefix("Document.docx", "doc", true))
 	assert.True(t, matchesPrefix("docs", "doc", false))
-}
-
-func TestFormCompletionDoesNotModifyTheSourceSlice(t *testing.T) {
-	shared := []string{"doc", "document.docx"}
-	m := newForm(Content{}, []Field{{
-		Label:    "input",
-		Complete: func(string) []string { return shared },
-	}}, 60, nil)
-
-	m = press(m, "d", "o", "c")
-	assert.Equal(t, []string{"doc", "document.docx"}, shared)
-	assert.Equal(t, []string{"document.docx"}, m.fields[0].suggestions)
 }
